@@ -1,0 +1,24 @@
+{
+  "name": "cloudflare-serverless-webmail",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
+    "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote"
+  },
+  "dependencies": {
+    "postal-mime": "^2.4.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260703.0",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.24.3"
+  }
+}

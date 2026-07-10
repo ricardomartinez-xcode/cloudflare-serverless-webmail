@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "serverless-webmail",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-10",
+  "workers_dev": true,
+  "vars": {
+    "MAIL_DOMAIN": "relead.com.mx",
+    "DEFAULT_FROM": "mail@relead.com.mx",
+    "ACCESS_REQUIRED": "true",
+    "ADMIN_EMAILS": "",
+    "MAX_MESSAGE_BYTES": "26214400"
+  },
+  "d1_databases": [
+    {
+      "binding": "WEBMAIL_DB",
+      "database_name": "serverless-webmail",
+      "database_id": "d0509d70-8784-4620-92a0-6406a8ecb7de",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MAIL_STORE",
+      "bucket_name": "serverless-webmail-messages"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "SEND_EMAIL",
+      "remote": true
+    }
+  ]
+}

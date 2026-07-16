@@ -1,10 +1,10 @@
 import type { StoredBody } from "./types";
+import type { Principal } from "./types";
 import { MAX_RECIPIENTS } from "./types";
+import { requireMailboxRole } from "./authorization";
+import { writeAudit } from "./auth";
 import {
-  canonicalMailbox,
   HttpError,
-  isAdmin,
-  isDomainAddress,
   isUuid,
   isValidAddress,
   json,
@@ -141,7 +141,7 @@ function idempotentResponse(existing: ExistingSend): Response {
 export async function sendMessage(
   request: Request,
   env: Env,
-  user: string,
+  principal: Principal,
   ctx: ExecutionContext
 ): Promise<Response> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
@@ -161,24 +161,23 @@ export async function sendMessage(
   }
 
   const requestedFrom = normalizeAddress(formString(form, "from"));
-  const userAddress = normalizeAddress(user);
-  const from = requestedFrom || (
-    isDomainAddress(userAddress, env.MAIL_DOMAIN)
-      ? userAddress
-      : normalizeAddress(env.DEFAULT_FROM)
+  const mailboxIdentifier = formString(form, "mailboxId").trim() || requestedFrom;
+  const authorizedMailbox = await requireMailboxRole(
+    env,
+    principal,
+    mailboxIdentifier,
+    ["owner", "member"]
   );
-  if (!isValidAddress(from) || !isDomainAddress(from, env.MAIL_DOMAIN)) {
-    return json({ error: "Sender must belong to the configured mail domain" }, 400);
-  }
-  if (from !== userAddress && !isAdmin(user, env)) {
+  const from = authorizedMailbox.address;
+  if (requestedFrom && requestedFrom !== from) {
     return json({ error: "You cannot send from this address" }, 403);
   }
 
-  const mailbox = canonicalMailbox(from);
+  const mailbox = from;
   const existing = await env.WEBMAIL_DB.prepare(
     `SELECT id, delivery_status, message_id FROM messages
-     WHERE mailbox = ? AND direction = 'outbound' AND client_request_id = ?`
-  ).bind(mailbox, clientRequestId).first<ExistingSend>();
+     WHERE mailbox_id = ? AND direction = 'outbound' AND client_request_id = ?`
+  ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
   if (existing) return idempotentResponse(existing);
 
   const parsedTo = parseAddressList(formString(form, "to"));
@@ -236,12 +235,12 @@ export async function sendMessage(
   const dayStart = new Date(Date.now() - 86_400_000).toISOString();
   const usage = await env.WEBMAIL_DB.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN mailbox = ? AND received_at >= ? THEN 1 ELSE 0 END), 0) AS minute_count,
+       COALESCE(SUM(CASE WHEN mailbox_id = ? AND received_at >= ? THEN 1 ELSE 0 END), 0) AS minute_count,
        COALESCE(SUM(recipient_count), 0) AS day_recipient_count
      FROM messages
      WHERE direction = 'outbound'
        AND delivery_status IN ('pending', 'accepted') AND received_at >= ?`
-  ).bind(mailbox, minuteStart, dayStart).first<{
+  ).bind(authorizedMailbox.id, minuteStart, dayStart).first<{
     minute_count: number;
     day_recipient_count: number;
   }>();
@@ -284,13 +283,14 @@ export async function sendMessage(
     const statements: D1PreparedStatement[] = [
       env.WEBMAIL_DB.prepare(
         `INSERT INTO messages
-          (id, mailbox, direction, sender, envelope_sender, reply_to,
+          (id, mailbox_id, mailbox, direction, sender, envelope_sender, reply_to,
            to_json, cc_json, bcc_json, subject,
            snippet, body_key, message_id, client_request_id, received_at, raw_size,
            recipient_count, attachment_count, is_read, delivery_status, body_truncated)
-         VALUES (?, ?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, 'pending', 0)`
+         VALUES (?, ?, ?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, 'pending', 0)`
       ).bind(
         id,
+        authorizedMailbox.id,
         mailbox,
         from,
         from,
@@ -329,8 +329,8 @@ export async function sendMessage(
     await cleanupObjects(env, objectKeys);
     const raced = await env.WEBMAIL_DB.prepare(
       `SELECT id, delivery_status, message_id FROM messages
-       WHERE mailbox = ? AND direction = 'outbound' AND client_request_id = ?`
-    ).bind(mailbox, clientRequestId).first<ExistingSend>();
+       WHERE mailbox_id = ? AND direction = 'outbound' AND client_request_id = ?`
+    ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
     if (reason.includes("outbound_minute_limit")) {
@@ -341,6 +341,18 @@ export async function sendMessage(
     }
     throw error;
   }
+
+  ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_attempted", "message", id, {
+    mailboxId: authorizedMailbox.id,
+    from,
+    to: to.join(","),
+    cc: cc.join(","),
+    bcc: bcc.join(","),
+    recipientCount: totalRecipients,
+    attachmentCount: preparedAttachments.length
+  }, principal.ipHash).catch((error) => {
+    console.error("outbound_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+  }));
 
   const markerKey = `outbox/attempts/${id}.json`;
   const sendingMarker: OutboxMarker = { id, status: "sending", createdAt: now };
@@ -475,6 +487,14 @@ export async function sendMessage(
     recipients: totalRecipients,
     attachments: preparedAttachments.length
   });
+  ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_accepted", "message", id, {
+    mailboxId: authorizedMailbox.id,
+    from,
+    recipientCount: totalRecipients,
+    providerMessageId: result.messageId
+  }, principal.ipHash).catch((error) => {
+    console.error("outbound_accept_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+  }));
   return json({
     ok: true,
     accepted: true,

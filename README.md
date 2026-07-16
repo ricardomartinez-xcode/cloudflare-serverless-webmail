@@ -1,19 +1,26 @@
 # Relead Mail · Cloudflare Serverless Webmail
 
-Webmail privado para `relead.com.mx`, ejecutado íntegramente en Cloudflare Workers. La interfaz vive en Workers Static Assets; la API, la recepción y el envío corren en el mismo Worker.
+Webmail privado para `relead.com.mx` ejecutado en Cloudflare Workers, D1, R2, Email Routing y Email Service. Incluye autenticación nativa, sesiones persistentes, usuarios, buzones, membresías y panel administrativo. No requiere Cloudflare Access y no implementa IMAP ni POP3.
 
-Producción: `https://mail.relead.com.mx` (protegido por Cloudflare Access).
+Producción prevista: `https://mail.relead.com.mx`. Este repositorio no despliega automáticamente desde Pull Requests.
 
 ## Funciones
 
-- Bandejas de recibidos, enviados y papelera.
-- Búsqueda por remitente, asunto y vista previa, con paginación por cursor.
-- Lectura en texto seguro, marcado leído/no leído, restauración y eliminación lógica.
-- Redacción con Para, CC, CCO y hasta 10 adjuntos / 3 MiB en total.
-- Recepción con Email Routing y envío con el binding estructurado de Email Service.
-- MIME original, cuerpos y adjuntos en R2; solo metadatos e índices en D1.
-- Diseño responsive: tres paneles en escritorio, dos en tablet y una vista en móvil.
-- Navegación por teclado, estados vacíos/error/offline y regiones accesibles `aria-live`.
+- Inicio de sesión con correo o usuario y contraseña derivada con PBKDF2-HMAC-SHA-256.
+- Sesiones persistentes revocables; el token solo existe en la cookie segura y su hash en D1.
+- Usuarios con rol global `admin` o `user`.
+- Buzones independientes y membresías `owner`, `member` o `readonly`.
+- Selector de buzón, recibidos, enviados, papelera, búsqueda y paginación.
+- Panel administrativo de usuarios, buzones, membresías, aprovisionamiento y auditoría.
+- Creación idempotente “usuario + buzón” como saga con estados visibles.
+- Enlaces de configuración y códigos de recuperación de un solo uso.
+- Recepción con modo catch-all o reglas explícitas de Cloudflare Email Routing.
+- Envío autorizado estrictamente desde un buzón activo con membresía de escritura.
+- MIME original, cuerpos y adjuntos en R2; índices, permisos y metadatos en D1.
+- Versión HTML opcional dentro de un `iframe sandbox` sin scripts, formularios ni recursos remotos.
+- Interfaz frameworkless, responsive y accesible.
+
+TOTP no forma parte de esta implementación. Para cuentas administrativas se recomiendan frases de contraseña largas, sesiones reducidas, Turnstile, monitoreo de auditoría y recuperación custodiada fuera del buzón administrado.
 
 ## Arquitectura
 
@@ -21,96 +28,223 @@ Producción: `https://mail.relead.com.mx` (protegido por Cloudflare Access).
 flowchart LR
   Internet --> Routing[Cloudflare Email Routing]
   Routing --> EmailHandler[Worker email()]
-  Browser[Navegador] --> Access[Cloudflare Access]
-  Access --> FetchHandler[Worker fetch()]
-  FetchHandler --> Assets[Static Assets]
-  FetchHandler --> API[API Webmail]
-  API --> EmailService[Cloudflare Email Service]
-  EmailHandler --> D1[(D1)]
-  EmailHandler --> R2[(R2)]
+  Browser[Navegador] --> Assets[Static Assets]
+  Browser --> Auth[Auth nativa del Worker]
+  Auth --> D1[(D1)]
+  Browser --> API[API Webmail/Admin]
   API --> D1
-  API --> R2
+  API --> R2[(R2)]
+  API --> EmailService[Cloudflare Email Service]
+  EmailHandler --> D1
+  EmailHandler --> R2
 ```
 
-D1 nunca devuelve cuerpos completos al listar mensajes. Un `GET /api/messages/:id` carga un solo cuerpo desde R2. El HTML recibido se conserva únicamente dentro del MIME original; la interfaz muestra una representación de texto para impedir contenido activo dentro del origen autenticado.
-
-## Controles de seguridad
-
-- Verificación criptográfica de `Cf-Access-Jwt-Assertion` con JWKS, `issuer` y `audience`; no se confía en headers de identidad sin firma.
-- `workers.dev` y URLs de preview desactivados; dominio de producción `mail.relead.com.mx`.
-- CSP sin `unsafe-inline`, headers anti-framing, HSTS y comprobación estricta de mismo origen en mutaciones.
-- Autorización por buzón en mensajes y adjuntos.
-- Envío idempotente mediante `clientRequestId`, persistido como `pending` antes de invocar Email Service, con outbox de reconciliación en R2.
-- Límites atómicos por minuto y cuota global diaria de destinatarios, además de límites de cuerpos y adjuntos.
-- Admisión entrante por allowlist, cuotas por buzón/remitente/dominio y deduplicación antes de parsear el MIME.
-- Deduplicación entrante por `Message-ID` o SHA-256 del MIME.
-- Papelera con retención de 30 días y limpieza diaria coordinada de R2 + D1.
-- Workflows con Actions fijadas por SHA y secretos de Cloudflare disponibles solo durante migración/despliegue.
+El rol global de administrador no permite leer correo por sí solo. Las rutas de mensajes, adjuntos y envío vuelven a consultar una membresía activa en D1. El navegador puede seleccionar un `mailboxId`, pero nunca decide la autorización.
 
 ## Recursos configurados
 
-- Worker: `cloudflare-serverless-webmail`
-- Dominio: `mail.relead.com.mx`
-- D1: `serverless-webmail` (`d0509d70-8784-4620-92a0-6406a8ecb7de`)
-- R2: `serverless-webmail-messages`
-- Access team: `relead.cloudflareaccess.com`
-- Access audience: configurada en `wrangler.jsonc`
-- Remitente predeterminado: `mail@relead.com.mx`
-- Buzones entrantes: `recalc`, `ricardomartinez`, `dam_rk` y `mail` en `@relead.com.mx`
+- Worker en `wrangler.jsonc`: `cloudflare-serverless-webmail`
+- Host: `mail.relead.com.mx`
+- Dominio de correo: `relead.com.mx`
+- D1: `serverless-webmail`, binding `WEBMAIL_DB`
+- R2: `serverless-webmail-messages`, binding `MAIL_STORE`
+- Email Service: binding `SEND_EMAIL`
 
-## Desarrollo
+La solicitud original mencionaba `serverless-webmail` como nombre del Worker. El repositorio y las reglas actuales apuntan a `cloudflare-serverless-webmail`; no se renombra en esta rama porque hacerlo exigiría una migración operativa de Email Routing.
 
-Requiere Node.js 20 o posterior.
+## Migraciones
+
+`migrations/0002_native_auth.sql` es no destructiva:
+
+- crea `users`, `mailboxes`, `mailbox_members`, `sessions`, `recovery_tokens`, `recovery_codes`, `login_attempts`, `audit_logs`, `mailbox_provisioning` y `admin_operations`;
+- añade `messages.mailbox_id` y conserva la dirección textual para compatibilidad;
+- backfill de buzones presentes en mensajes;
+- conserva como activos los cuatro buzones que formaban la allowlist anterior;
+- guarda únicamente hashes de sesiones, CSRF, setup y recuperación.
+
+Aplicar localmente:
 
 ```bash
 npm ci
 npm run db:local
+```
+
+No ejecutes `npm run db:remote` hasta completar el respaldo y la ventana de despliegue.
+
+## Configuración
+
+Variables no secretas en `wrangler.jsonc`:
+
+| Variable | Predeterminado | Uso |
+|---|---:|---|
+| `AUTH_SESSION_TTL_SECONDS` | `604800` | expiración absoluta, 7 días |
+| `AUTH_IDLE_TTL_SECONDS` | `86400` | expiración por inactividad, 24 h |
+| `AUTH_PASSWORD_ITERATIONS` | `310000` | iteraciones PBKDF2 por contraseña nueva/rehash |
+| `AUTH_MAX_SESSIONS` | `5` | sesiones activas máximas por usuario |
+| `AUTH_SETUP_TOKEN_TTL_SECONDS` | `86400` | vida de enlaces setup/reset |
+| `AUTH_TURNSTILE_ENABLED` | `false` | habilita validación de login en servidor |
+| `TURNSTILE_SITE_KEY` | vacío | clave pública mostrada en login |
+| `EMAIL_ROUTING_MODE` | `catch_all` | `catch_all` o `explicit_rules` |
+| `EMAIL_ROUTING_WORKER_NAME` | `cloudflare-serverless-webmail` | acción Worker de reglas explícitas |
+| `CLOUDFLARE_ACCOUNT_ID` | vacío | referencia operativa; la API de reglas por zona no lo usa |
+| `CLOUDFLARE_ZONE_ID` | vacío | zona usada por reglas explícitas |
+
+Secrets del Worker:
+
+| Secret | Cuándo se requiere |
+|---|---|
+| `AUTH_ENCRYPTION_KEY` | siempre; clave aleatoria de al menos 32 caracteres para identificadores HMAC no reversibles |
+| `TURNSTILE_SECRET_KEY` | si `AUTH_TURNSTILE_ENABLED=true` |
+| `CLOUDFLARE_EMAIL_ROUTING_TOKEN` | si `EMAIL_ROUTING_MODE=explicit_rules` |
+
+Preparación local:
+
+```bash
+cp .dev.vars.example .dev.vars
+# Sustituye AUTH_ENCRYPTION_KEY por al menos 32 bytes aleatorios.
 npm run dev
 ```
 
-`npm run dev` activa explícitamente una identidad local `mail@relead.com.mx`. Esas variables se pasan solo al proceso de `wrangler dev`; la configuración de producción permanece cerrada y exige Access.
-
-Validación completa:
+En Cloudflare, configura secrets sin añadirlos al repositorio:
 
 ```bash
-npm run check
+npx wrangler secret put AUTH_ENCRYPTION_KEY
+npx wrangler secret put TURNSTILE_SECRET_KEY
+npx wrangler secret put CLOUDFLARE_EMAIL_ROUTING_TOKEN
+```
+
+## Contraseñas y sesiones
+
+- Contraseñas de 12 a 256 caracteres; se permiten frases y no se truncan.
+- Salt aleatorio de 128 bits por usuario.
+- PBKDF2-HMAC-SHA-256 con salida de 256 bits y parámetros por usuario.
+- Rehash automático después de un login correcto cuando aumenta la configuración.
+- El objetivo de 310,000 iteraciones se mide en `test/password-benchmark.test.ts`. En la ejecución local de referencia con `workerd` dio 831 ms para hash y 961 ms para verificación; hay que volver a medir en CI y en el plan real.
+- Esta carga no es compatible con el presupuesto de CPU del plan Workers Free. Usa Workers Paid o ajusta el valor únicamente después de una revisión de riesgo documentada.
+- Cookie `__Host-webmail_session`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, sin `Domain`, con `Max-Age` y `Expires`.
+- Token de sesión de 256 bits; D1 almacena SHA-256.
+- CSRF derivado de la sesión y validado junto con `Origin` exacto.
+- Revocación en logout, logout global, cambio de contraseña, desactivación y límite de sesiones.
+- Bloqueo temporal progresivo por cuenta/IP y mensaje de login uniforme.
+
+## Bootstrap del primer administrador
+
+El Worker no ofrece una ruta pública de bootstrap. Primero aplica migraciones y ejecuta el script de forma explícita:
+
+```bash
+npm run admin:create -- --local \
+  --login ricardo \
+  --email ricardomartinez@relead.com.mx \
+  --name "Ricardo Martínez"
+```
+
+Para remoto debes indicar `--remote` de forma explícita:
+
+```bash
+npm run admin:create -- --remote \
+  --login ricardo \
+  --email ricardomartinez@relead.com.mx \
+  --name "Ricardo Martínez" \
+  --base-url https://mail.relead.com.mx
+```
+
+El script crea un usuario `pending`, guarda únicamente el hash del token e imprime una URL con fragmento `/#/setup?token=…`. No imprime ni genera una contraseña. La URL vence en 24 horas y debe compartirse por un canal seguro.
+
+## Email Routing
+
+### `catch_all` (predeterminado)
+
+Se asume una regla catch-all del dominio hacia el Worker. Crear un buzón solo activa registros D1; no llama a la API de Cloudflare. `email()` acepta únicamente un buzón activo con aprovisionamiento activo. Plus addressing se resuelve solo si el buzón base existe y lo permite.
+
+### `explicit_rules`
+
+El cliente usa la API oficial de reglas por zona:
+
+```text
+GET  /zones/{zone_id}/email/routing/rules
+POST /zones/{zone_id}/email/routing/rules
+PUT  /zones/{zone_id}/email/routing/rules/{rule_id}
+```
+
+Payload de alta verificado:
+
+```json
+{
+  "actions": [{ "type": "worker", "value": ["cloudflare-serverless-webmail"] }],
+  "matchers": [{ "type": "literal", "field": "to", "value": "ventas@relead.com.mx" }],
+  "enabled": true,
+  "name": "Webmail: ventas@relead.com.mx",
+  "priority": 0,
+  "source": "api"
+}
+```
+
+El token debe limitarse a la zona y al permiso `Email Routing Rules · Edit`. El cliente lista y reconcilia antes de crear, trata 409/timeout como resultado incierto, reconsulta antes de reintentar, no modifica reglas `source: wrangler`, nunca registra el token y deshabilita mediante `PUT` completo en vez de borrar.
+
+Desactivar un buzón corta primero recepción/envío en D1. La regla externa se deshabilita después; no se elimina automáticamente.
+
+Documentación oficial: [crear regla](https://developers.cloudflare.com/api/resources/email_routing/subresources/rules/methods/create/), [actualizar regla](https://developers.cloudflare.com/api/resources/email_routing/subresources/rules/methods/update/).
+
+## Envío dinámico
+
+El binding `send_email` permanece sin `allowed_sender_addresses` porque esa opción es una lista estática y no representa buzones creados dinámicamente. La autorización efectiva está en D1: buzón y aprovisionamiento activos, membresía `owner|member`, y `from` derivado del buzón autorizado, no del navegador. El dominio remitente todavía debe estar habilitado en Email Service.
+
+## API principal
+
+```text
+POST /api/auth/login
+POST /api/auth/logout
+POST /api/auth/logout-all
+GET  /api/auth/session
+POST /api/auth/setup
+POST /api/auth/change-password
+POST /api/auth/recovery-code
+
+GET    /api/messages?mailboxId=&folder=inbox|sent|trash&q=&before=&limit=30
+GET    /api/messages/:id
+PATCH  /api/messages/:id
+DELETE /api/messages/:id
+GET    /api/attachments/:id
+POST   /api/messages/send
+
+GET|POST /api/admin/users
+PATCH    /api/admin/users/:id
+POST     /api/admin/users/:id/setup-link
+POST     /api/admin/users/:id/sessions/revoke
+POST     /api/admin/users/:id/recovery-codes
+GET|POST /api/admin/mailboxes
+PATCH    /api/admin/mailboxes/:id
+PUT|DELETE /api/admin/mailboxes/:id/members/:userId
+POST     /api/admin/mailboxes/:id/provisioning/retry
+POST     /api/admin/users-with-mailbox
+GET      /api/admin/audit
+```
+
+Toda mutación autenticada exige `Origin`, CSRF y el `Content-Type` correspondiente. `POST /api/admin/users-with-mailbox` exige `Idempotency-Key`.
+
+## Validación
+
+```bash
+npm run types
+npm run typecheck
+npm run check:ui
+npm test
+npm run check:secrets
 npm run db:local
 npm run deploy:dry-run
 ```
 
-## Despliegue
+Las pruebas usan D1, R2 y bindings locales de `workerd`; la API de Email Routing usa fetch simulado. No envían correo real ni modifican reglas reales.
 
-1. Confirma que D1, R2, Email Service, Email Routing y la aplicación de Access existen.
-2. Revisa `MAIL_DOMAIN`, `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` en `wrangler.jsonc`.
-3. Revisa `ALLOWED_MAILBOXES`; incluso con catch-all activo, el Worker rechazará cualquier destinatario fuera de esa lista.
-4. Aplica la migración y despliega:
+## Despliegue manual
 
-```bash
-npm run db:remote
-npm run deploy
-```
+1. Respalda D1 y confirma que el Worker en producción se llama `cloudflare-serverless-webmail`.
+2. Configura `AUTH_ENCRYPTION_KEY` y, si aplica, Turnstile/Email Routing.
+3. Aplica `0002_native_auth.sql` con `npm run db:remote` durante una ventana controlada.
+4. Crea el primer administrador con `npm run admin:create -- --remote ...`.
+5. Configura y verifica el modo de Email Routing elegido.
+6. Despliega con el workflow manual protegido o `npm run deploy`.
+7. Prueba login, setup, recepción a un buzón activo, rechazo de uno desconocido y envío autorizado.
+8. Cuando la autenticación nativa esté verificada, retira la política de Access en una acción operativa separada. No es necesario cambiar el código.
 
-La aplicación de Access de `mail.relead.com.mx` debe permitir únicamente identidades `@relead.com.mx`. Cada identidad abre y envía desde su mismo buzón. `ADMIN_EMAILS` habilita acceso transversal y debe mantenerse vacío salvo necesidad explícita.
-
-En GitHub Actions se requieren los secretos `CLOUDFLARE_ACCOUNT_ID` y `CLOUDFLARE_API_TOKEN`, con un token limitado a Worker Scripts, D1, R2, rutas y el alcance mínimo necesario.
-
-## API
-
-```text
-GET    /api/session
-GET    /api/messages?folder=inbox|sent|trash&q=&before=&limit=30
-GET    /api/messages/:id
-PATCH  /api/messages/:id                { isRead?, isDeleted? }
-DELETE /api/messages/:id                eliminación lógica
-GET    /api/attachments/:id
-POST   /api/messages/send               multipart/form-data
-GET    /health
-```
-
-El envío multipart acepta `clientRequestId`, `to`, `cc`, `bcc`, `subject`, `text` y campos repetidos `attachments`.
-
-## Alcance
-
-Este proyecto no implementa IMAP/POP3, borradores sincronizados, hilos ni renderizado de HTML remoto. Para operación de alto volumen conviene añadir cuarentena/antimalware, reputación de remitentes y métricas de alertamiento específicas del negocio.
-
-Los iconos de interfaz provienen de Lucide y conservan su licencia ISC en `public/icons/LICENSE`.
+Los iconos provienen de Lucide y conservan su licencia ISC en `public/icons/LICENSE`.

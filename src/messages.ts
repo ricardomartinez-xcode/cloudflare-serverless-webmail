@@ -1,7 +1,7 @@
 import type { AttachmentRow, MessageListRow, MessageRow, StoredBody } from "./types";
+import type { Principal } from "./types";
+import { requireMailboxRole } from "./authorization";
 import {
-  canAccessMailbox,
-  canonicalMailbox,
   HttpError,
   isUuid,
   json,
@@ -46,11 +46,17 @@ function decodeCursor(value: string): { receivedAt: string; id: string } | null 
 export async function listMessages(
   request: Request,
   env: Env,
-  user: string
+  principal: Principal
 ): Promise<Response> {
   const url = new URL(request.url);
-  const mailbox = canonicalMailbox(url.searchParams.get("mailbox") || user);
-  if (!canAccessMailbox(user, mailbox, env)) return json({ error: "Forbidden" }, 403);
+  const requestedMailbox = url.searchParams.get("mailboxId") || url.searchParams.get("mailbox") ||
+    principal.mailboxes.find((item) => item.status === "active")?.id || "";
+  const mailbox = await requireMailboxRole(
+    env,
+    principal,
+    requestedMailbox,
+    ["owner", "member", "readonly"]
+  );
 
   const folder = (url.searchParams.get("folder") || "inbox") as Folder;
   if (!["inbox", "sent", "trash"].includes(folder)) {
@@ -60,8 +66,8 @@ export async function listMessages(
   const limit = parseLimit(url.searchParams.get("limit"));
   const before = url.searchParams.get("before");
   const search = (url.searchParams.get("q") || "").trim().slice(0, 100);
-  const conditions = ["mailbox = ?"];
-  const bindings: unknown[] = [mailbox];
+  const conditions = ["mailbox_id = ?"];
+  const bindings: unknown[] = [mailbox.id];
 
   if (folder === "trash") {
     conditions.push("is_deleted = 1");
@@ -89,7 +95,7 @@ export async function listMessages(
   bindings.push(limit + 1);
 
   const result = await env.WEBMAIL_DB.prepare(
-    `SELECT id, mailbox, direction, sender, reply_to, to_json, cc_json, bcc_json,
+    `SELECT id, mailbox_id, mailbox, direction, sender, reply_to, to_json, cc_json, bcc_json,
             subject, snippet, message_id, client_request_id, received_at,
             raw_size, recipient_count, attachment_count, is_read, is_deleted,
             deleted_at, delivery_status, delivery_error, body_truncated
@@ -111,11 +117,12 @@ export async function listMessages(
        COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 THEN 1 ELSE 0 END), 0) AS sent,
        COALESCE(SUM(CASE WHEN is_deleted = 1 THEN 1 ELSE 0 END), 0) AS trash,
        COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
-     FROM messages WHERE mailbox = ?`
-  ).bind(mailbox).first<CountsRow>();
+     FROM messages WHERE mailbox_id = ?`
+  ).bind(mailbox.id).first<CountsRow>();
 
   return json({
-    mailbox,
+    mailbox: mailbox.address,
+    mailboxId: mailbox.id,
     folder,
     query: search,
     messages: page.map(messageDto),
@@ -128,20 +135,19 @@ export async function listMessages(
 export async function getMessage(
   id: string,
   env: Env,
-  user: string
+  principal: Principal
 ): Promise<Response> {
   const row = await env.WEBMAIL_DB.prepare(
     "SELECT * FROM messages WHERE id = ?"
   ).bind(id).first<MessageRow>();
 
   if (!row) return json({ error: "Not found" }, 404);
-  if (!canAccessMailbox(user, row.mailbox, env)) return json({ error: "Forbidden" }, 403);
-
-  if (row.is_read === 0) {
-    await env.WEBMAIL_DB.prepare(
-      "UPDATE messages SET is_read = 1 WHERE id = ?"
-    ).bind(id).run();
-  }
+  await requireMailboxRole(
+    env,
+    principal,
+    row.mailbox_id || row.mailbox,
+    ["owner", "member", "readonly"]
+  );
 
   const bodyObject = await env.MAIL_STORE.get(row.body_key);
   let body: StoredBody = {
@@ -163,8 +169,9 @@ export async function getMessage(
   ).bind(id).all<AttachmentRow>();
 
   return json({
-    ...messageDto({ ...row, is_read: 1 }),
+    ...messageDto(row),
     text: typeof body.text === "string" ? body.text : "",
+    html: typeof body.html === "string" ? body.html : "",
     hasHtml: body.hasHtml === true,
     hasHtmlAlternative: body.hasHtml === true,
     bodyTruncated: body.truncated === true,
@@ -183,14 +190,14 @@ export async function updateMessage(
   request: Request,
   id: string,
   env: Env,
-  user: string
+  principal: Principal
 ): Promise<Response> {
   const row = await env.WEBMAIL_DB.prepare(
-    "SELECT mailbox FROM messages WHERE id = ?"
-  ).bind(id).first<{ mailbox: string }>();
+    "SELECT mailbox_id, mailbox FROM messages WHERE id = ?"
+  ).bind(id).first<{ mailbox_id: string | null; mailbox: string }>();
 
   if (!row) return json({ error: "Not found" }, 404);
-  if (!canAccessMailbox(user, row.mailbox, env)) return json({ error: "Forbidden" }, 403);
+  await requireMailboxRole(env, principal, row.mailbox_id || row.mailbox, ["owner", "member"]);
 
   let body: { isRead?: unknown; isDeleted?: unknown };
   try {
@@ -224,14 +231,14 @@ export async function updateMessage(
 export async function deleteMessage(
   id: string,
   env: Env,
-  user: string
+  principal: Principal
 ): Promise<Response> {
   const row = await env.WEBMAIL_DB.prepare(
-    "SELECT mailbox FROM messages WHERE id = ?"
-  ).bind(id).first<{ mailbox: string }>();
+    "SELECT mailbox_id, mailbox FROM messages WHERE id = ?"
+  ).bind(id).first<{ mailbox_id: string | null; mailbox: string }>();
 
   if (!row) return json({ error: "Not found" }, 404);
-  if (!canAccessMailbox(user, row.mailbox, env)) return json({ error: "Forbidden" }, 403);
+  await requireMailboxRole(env, principal, row.mailbox_id || row.mailbox, ["owner", "member"]);
 
   await env.WEBMAIL_DB.prepare(
     "UPDATE messages SET is_deleted = 1, deleted_at = ? WHERE id = ?"
@@ -243,19 +250,22 @@ export async function deleteMessage(
 export async function getAttachment(
   id: string,
   env: Env,
-  user: string
+  principal: Principal
 ): Promise<Response> {
   const attachment = await env.WEBMAIL_DB.prepare(
-    `SELECT a.*, m.mailbox
+    `SELECT a.*, m.mailbox_id, m.mailbox
      FROM attachments a
      JOIN messages m ON m.id = a.message_id
      WHERE a.id = ?`
-  ).bind(id).first<AttachmentRow & { mailbox: string }>();
+  ).bind(id).first<AttachmentRow & { mailbox_id: string | null; mailbox: string }>();
 
   if (!attachment) return json({ error: "Not found" }, 404);
-  if (!canAccessMailbox(user, attachment.mailbox, env)) {
-    return json({ error: "Forbidden" }, 403);
-  }
+  await requireMailboxRole(
+    env,
+    principal,
+    attachment.mailbox_id || attachment.mailbox,
+    ["owner", "member", "readonly"]
+  );
 
   const object = await env.MAIL_STORE.get(attachment.object_key);
   if (!object) return json({ error: "Attachment object not found" }, 404);

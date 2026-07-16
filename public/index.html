@@ -5,19 +5,106 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <meta name="theme-color" content="#f6f7f8">
-    <meta name="description" content="Webmail privado de Relead, protegido por Cloudflare Access.">
+    <meta name="description" content="Webmail privado y administración de buzones de Relead.">
     <title>Relead Mail</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <a class="skip-link" href="#message-reader">Saltar al mensaje</a>
+    <a class="skip-link" id="skip-link" href="#auth-main">Saltar al contenido</a>
 
     <div class="offline-banner" id="offline-banner" role="status" hidden>
       Sin conexión. Puedes consultar lo que ya está abierto y reintentar las acciones al reconectar.
     </div>
 
-    <div class="app-shell" id="app-shell" data-mobile-view="list">
+    <main class="boot-view" id="boot-view" aria-label="Iniciando Relead Mail">
+      <div class="boot-card" role="status">
+        <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+        <div>
+          <strong>Relead Mail</strong>
+          <p>Verificando sesión segura…</p>
+        </div>
+      </div>
+    </main>
+
+    <main class="auth-view" id="auth-view" hidden>
+      <section class="auth-card" id="auth-main" aria-labelledby="auth-title">
+        <header class="auth-brand">
+          <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+          <div>
+            <p class="eyebrow">Relead Mail</p>
+            <h1 id="auth-title" tabindex="-1">Iniciar sesión</h1>
+          </div>
+        </header>
+        <p class="auth-intro" id="auth-intro">Accede con tu correo o nombre de usuario.</p>
+        <p class="form-error auth-message" id="auth-message" role="alert" hidden></p>
+
+        <form class="auth-form" id="login-form">
+          <label class="auth-field" for="login-identifier">
+            <span>Correo o usuario</span>
+            <input id="login-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </label>
+          <label class="auth-field" for="login-password">
+            <span>Contraseña</span>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <div id="turnstile-container" hidden></div>
+          <button class="primary-button auth-submit" id="login-submit" type="submit">Entrar</button>
+          <button class="text-button auth-link" id="show-recovery" type="button">Usar un código de recuperación</button>
+          <p class="auth-help">Si perdiste el acceso, solicita a un administrador un enlace nuevo. No dependemos del mismo buzón bloqueado.</p>
+        </form>
+
+        <form class="auth-form" id="setup-form" hidden>
+          <label class="auth-field" for="setup-display-name">
+            <span>Nombre visible</span>
+            <input id="setup-display-name" name="displayName" type="text" autocomplete="name" maxlength="120">
+          </label>
+          <label class="auth-field" for="setup-password">
+            <span>Nueva frase de contraseña</span>
+            <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          </label>
+          <label class="auth-field" for="setup-password-confirm">
+            <span>Confirmar contraseña</span>
+            <input id="setup-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          </label>
+          <p class="auth-help">Entre 12 y 256 caracteres. Puedes usar una frase larga; no exigimos combinaciones arbitrarias.</p>
+          <button class="primary-button auth-submit" id="setup-submit" type="submit">Configurar cuenta</button>
+          <button class="text-button auth-link" id="setup-back-login" type="button">Volver a iniciar sesión</button>
+        </form>
+
+        <form class="auth-form" id="required-password-form" hidden>
+          <label class="auth-field" for="required-current-password">
+            <span>Contraseña actual</span>
+            <input id="required-current-password" type="password" autocomplete="current-password" required>
+          </label>
+          <label class="auth-field" for="required-new-password">
+            <span>Nueva frase de contraseña</span>
+            <input id="required-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          </label>
+          <label class="auth-field" for="required-new-password-confirm">
+            <span>Confirmar contraseña</span>
+            <input id="required-new-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          </label>
+          <button class="primary-button auth-submit" type="submit">Actualizar contraseña</button>
+          <button class="text-button auth-link" id="required-logout" type="button">Cerrar sesión</button>
+        </form>
+
+        <form class="auth-form" id="recovery-form" hidden>
+          <label class="auth-field" for="recovery-identifier">
+            <span>Correo o usuario</span>
+            <input id="recovery-identifier" type="text" autocomplete="username" autocapitalize="none" required>
+          </label>
+          <label class="auth-field" for="recovery-code">
+            <span>Código de recuperación</span>
+            <input id="recovery-code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+          </label>
+          <button class="primary-button auth-submit" type="submit">Continuar</button>
+          <button class="text-button auth-link" id="auth-back-login" type="button">Volver a iniciar sesión</button>
+        </form>
+      </section>
+    </main>
+
+    <div class="app-shell" id="app-shell" data-mobile-view="list" hidden>
       <aside class="sidebar" id="sidebar" aria-label="Navegación del correo">
         <div class="brand-block">
           <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
@@ -27,6 +114,12 @@
           </div>
           <button class="icon-button mobile-only sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú"><img src="/icons/x.svg" alt=""></button>
         </div>
+
+        <label class="mailbox-switcher" for="mailbox-select">
+          <span>Buzón activo</span>
+          <select id="mailbox-select" aria-describedby="mailbox-access-note"></select>
+        </label>
+        <p class="mailbox-access-note" id="mailbox-access-note"></p>
 
         <button class="primary-button compose-button" id="compose-button" type="button">
           <img class="button-icon" src="/icons/plus.svg" alt="">
@@ -53,10 +146,16 @@
           <span class="presence-dot" id="presence-dot" aria-hidden="true"></span>
           <div class="account-copy">
             <strong id="account-name">Conectando…</strong>
-            <span id="account-email">Cloudflare Access</span>
+            <span id="account-email">Sesión nativa</span>
           </div>
         </div>
-        <p class="privacy-note">Sesión protegida por Cloudflare Access</p>
+        <div class="account-actions">
+          <button class="text-button" id="admin-button" type="button" hidden>Administración</button>
+          <button class="text-button" id="change-password-button" type="button">Cambiar contraseña</button>
+          <button class="text-button" id="logout-all-button" type="button">Cerrar todas</button>
+          <button class="text-button" id="logout-button" type="button">Salir</button>
+        </div>
+        <p class="privacy-note">Sesión cifrada y controlada por el Worker</p>
       </aside>
 
       <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
@@ -67,7 +166,7 @@
             <button class="icon-button mobile-only" id="menu-button" type="button" aria-label="Abrir carpetas" aria-controls="sidebar" aria-expanded="false"><img src="/icons/menu.svg" alt=""></button>
             <div>
               <h1 id="folder-title" tabindex="-1">Recibidos</h1>
-              <p id="folder-summary" aria-live="polite">Cargando mensajes…</p>
+              <p><span id="active-mailbox-label"></span> · <span id="folder-summary" aria-live="polite">Cargando mensajes…</span></p>
             </div>
             <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Actualizar mensajes" title="Actualizar"><img src="/icons/refresh-cw.svg" alt=""></button>
           </div>
@@ -102,6 +201,39 @@
           </section>
         </div>
       </main>
+
+      <section class="admin-view" id="admin-view" aria-labelledby="admin-title" hidden>
+        <div class="admin-list-pane">
+          <header class="admin-header">
+            <button class="text-button" id="admin-back-button" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Correo</button>
+            <p class="eyebrow">Control de acceso</p>
+            <h1 id="admin-title" tabindex="-1">Administración</h1>
+            <div class="admin-tabs" aria-label="Secciones administrativas">
+              <button class="admin-tab is-active" id="admin-users-tab" type="button" data-admin-tab="users" aria-pressed="true">Usuarios</button>
+              <button class="admin-tab" id="admin-mailboxes-tab" type="button" data-admin-tab="mailboxes" aria-pressed="false">Buzones</button>
+              <button class="admin-tab" id="admin-audit-tab" type="button" data-admin-tab="audit" aria-pressed="false">Auditoría</button>
+            </div>
+            <label class="search-box admin-search-box" for="admin-search">
+              <img class="search-icon" src="/icons/search.svg" alt="">
+              <span class="sr-only">Buscar recursos</span>
+              <input id="admin-search" type="search" autocomplete="off" placeholder="Buscar usuarios">
+            </label>
+            <div class="admin-create-actions">
+              <button class="primary-button" id="admin-create-button" type="button">Crear usuario</button>
+              <button class="secondary-button" id="admin-combined-create-button" type="button">Usuario + buzón</button>
+            </div>
+          </header>
+          <p class="list-status" id="admin-list-status" role="status" aria-live="polite"></p>
+          <div class="admin-record-list" id="admin-record-list"></div>
+        </div>
+        <div class="admin-detail-pane" id="admin-detail-pane">
+          <div class="admin-placeholder" id="admin-detail-content">
+            <div class="placeholder-symbol" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+            <h2>Selecciona un recurso</h2>
+            <p>Consulta estado, permisos y acciones auditadas.</p>
+          </div>
+        </div>
+      </section>
     </div>
 
     <dialog class="composer" id="composer-dialog" aria-labelledby="composer-title">
@@ -134,6 +266,11 @@
           </div>
 
           <div class="field">
+            <label>De</label>
+            <output id="compose-from">—</output>
+          </div>
+
+          <div class="field">
             <label for="compose-subject">Asunto</label>
             <input id="compose-subject" name="subject" type="text" maxlength="998" placeholder="Escribe un asunto">
           </div>
@@ -160,6 +297,48 @@
           </button>
         </footer>
       </form>
+    </dialog>
+
+    <dialog class="composer compact-dialog" id="password-dialog" aria-labelledby="password-dialog-title">
+      <form class="composer-form" id="password-form">
+        <header class="composer-header">
+          <div><p class="eyebrow">Seguridad</p><h2 id="password-dialog-title">Cambiar contraseña</h2></div>
+          <button class="icon-button" id="password-dialog-close" type="button" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
+        </header>
+        <div class="composer-fields auth-form">
+          <label class="auth-field" for="password-current"><span>Contraseña actual</span><input id="password-current" type="password" autocomplete="current-password" required></label>
+          <label class="auth-field" for="password-new"><span>Nueva frase de contraseña</span><input id="password-new" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <label class="auth-field" for="password-confirm"><span>Confirmar contraseña</span><input id="password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <p class="form-error" id="password-error" role="alert" hidden></p>
+        </div>
+        <footer class="composer-footer"><button class="secondary-button" id="password-cancel" type="button">Cancelar</button><button class="primary-button" type="submit">Actualizar</button></footer>
+      </form>
+    </dialog>
+
+    <dialog class="composer admin-dialog" id="admin-dialog" aria-labelledby="admin-dialog-title">
+      <form class="composer-form" id="admin-dialog-form">
+        <header class="composer-header">
+          <div><p class="eyebrow">Administración</p><h2 id="admin-dialog-title">Crear recurso</h2></div>
+          <button class="icon-button" id="admin-dialog-close" type="button" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
+        </header>
+        <div class="composer-fields admin-dialog-content" id="admin-dialog-content"></div>
+        <p class="form-error admin-dialog-error" id="admin-dialog-error" role="alert" hidden></p>
+        <footer class="composer-footer"><button class="secondary-button" id="admin-dialog-cancel" type="button">Cancelar</button><button class="primary-button" id="admin-dialog-submit" type="submit">Crear</button></footer>
+      </form>
+    </dialog>
+
+    <dialog class="composer compact-dialog" id="sensitive-dialog" aria-labelledby="sensitive-title">
+      <div class="composer-form">
+        <header class="composer-header">
+          <div><p class="eyebrow">Se muestra una vez</p><h2 id="sensitive-title">Credencial temporal</h2></div>
+          <button class="icon-button" id="sensitive-close" type="button" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
+        </header>
+        <div class="composer-fields">
+          <p class="auth-help" id="sensitive-help">Cópiala y entrégala por un canal seguro.</p>
+          <pre class="sensitive-value" id="sensitive-value"></pre>
+        </div>
+        <footer class="composer-footer"><button class="secondary-button" id="sensitive-copy" type="button">Copiar</button><button class="primary-button" id="sensitive-done" type="button">Listo</button></footer>
+      </div>
     </dialog>
 
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>

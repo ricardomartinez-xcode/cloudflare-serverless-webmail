@@ -7,19 +7,20 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "wrangler dev --var ACCESS_REQUIRED:false --var ENVIRONMENT:development --var DEV_AUTH_ENABLED:true --var DEV_USER:mail@relead.com.mx",
+    "dev": "wrangler dev --var ENVIRONMENT:development",
     "deploy": "wrangler deploy",
     "deploy:dry-run": "wrangler deploy --dry-run",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
     "check:ui": "node --check public/app.js",
     "test": "vitest run",
-    "check": "npm run types && npm run typecheck && npm run check:ui && npm run test",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check": "npm run types && npm run typecheck && npm run check:ui && npm run test && npm run check:secrets",
     "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
-    "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote"
+    "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote",
+    "admin:create": "node scripts/create-admin.mjs"
   },
   "dependencies": {
-    "jose": "^6.2.3",
     "postal-mime": "^2.4.3"
   },
   "devDependencies": {

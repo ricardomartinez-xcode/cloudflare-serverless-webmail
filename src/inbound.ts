@@ -62,10 +62,7 @@ export async function storeInboundMessage(
     const content =
       attachment.content instanceof ArrayBuffer
         ? attachment.content
-        : attachment.content.buffer.slice(
-            attachment.content.byteOffset,
-            attachment.content.byteOffset + attachment.content.byteLength
-          );
+        : new Uint8Array(attachment.content);
     const objectKey = `attachments/${id}/${attachmentId}-${filename}`;
 
     await env.MAIL_STORE.put(objectKey, content, {

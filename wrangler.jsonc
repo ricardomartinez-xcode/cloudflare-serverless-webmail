@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "serverless-webmail",
+  "name": "cloudflare-serverless-webmail",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-10",
   "workers_dev": true,

@@ -1,44 +1,35 @@
-export interface EmailSender {
-  send(message: {
-    from: string;
-    to: string | string[];
-    subject: string;
-    text?: string;
-    html?: string;
-    cc?: string[];
-    bcc?: string[];
-    replyTo?: string;
-  }): Promise<{ messageId: string }>;
-}
-
-export interface Env {
-  WEBMAIL_DB: D1Database;
-  MAIL_STORE: R2Bucket;
-  SEND_EMAIL: EmailSender;
-  MAIL_DOMAIN: string;
-  DEFAULT_FROM: string;
-  ACCESS_REQUIRED: string;
-  ADMIN_EMAILS: string;
-  MAX_MESSAGE_BYTES: string;
-}
-
 export interface MessageRow {
   id: string;
   mailbox: string;
   direction: "inbound" | "outbound";
   sender: string;
+  envelope_sender: string;
+  reply_to: string | null;
   to_json: string;
   cc_json: string;
   bcc_json: string;
   subject: string;
-  text_body: string | null;
-  html_body: string | null;
+  snippet: string;
+  body_key: string;
   source_key: string | null;
   message_id: string | null;
+  client_request_id: string | null;
   received_at: string;
+  raw_size: number;
+  recipient_count: number;
+  attachment_count: number;
   is_read: number;
   is_deleted: number;
+  deleted_at: string | null;
+  delivery_status: "received" | "pending" | "accepted" | "failed";
+  delivery_error: string | null;
+  body_truncated: number;
 }
+
+export type MessageListRow = Omit<
+  MessageRow,
+  "body_key" | "source_key" | "envelope_sender"
+>;
 
 export interface AttachmentRow {
   id: string;
@@ -57,6 +48,12 @@ export interface ParsedAttachment {
   content?: Uint8Array | ArrayBuffer;
   contentId?: string;
   disposition?: string;
+}
+
+export interface StoredBody {
+  text: string;
+  hasHtml: boolean;
+  truncated: boolean;
 }
 
 export const MAX_RECIPIENTS = 50;

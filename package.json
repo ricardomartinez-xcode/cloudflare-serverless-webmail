@@ -7,18 +7,33 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var ACCESS_REQUIRED:false --var ENVIRONMENT:development --var DEV_AUTH_ENABLED:true --var DEV_USER:mail@relead.com.mx",
     "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "types": "wrangler types",
     "typecheck": "tsc --noEmit",
+    "check:ui": "node --check public/app.js",
+    "test": "vitest run",
+    "check": "npm run types && npm run typecheck && npm run check:ui && npm run test",
     "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
     "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote"
   },
   "dependencies": {
+    "jose": "^6.2.3",
     "postal-mime": "^2.4.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260715.1",
+    "@cloudflare/vitest-pool-workers": "^0.18.5",
+    "@cloudflare/workers-types": "^5.20260716.1",
+    "@types/node": "^22.20.1",
+    "lucide-static": "^1.24.0",
     "typescript": "^5.8.3",
+    "vitest": "^4.1.10",
     "wrangler": "^4.24.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "workerd@1.20260710.1": true,
+    "sharp@0.34.5": true
   }
 }

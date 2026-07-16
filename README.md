@@ -1,140 +1,116 @@
-# Cloudflare Serverless Webmail
+# Relead Mail · Cloudflare Serverless Webmail
 
-Webmail serverless construido con Cloudflare Workers, Email Service, D1, R2 y Cloudflare Access.
+Webmail privado para `relead.com.mx`, ejecutado íntegramente en Cloudflare Workers. La interfaz vive en Workers Static Assets; la API, la recepción y el envío corren en el mismo Worker.
 
-## Funciones incluidas
+Producción: `https://mail.relead.com.mx` (protegido por Cloudflare Access).
 
-- Recepción de correo con el handler `email()`.
-- Bandejas de recibidos y enviados.
-- Lectura, marcado como leído y eliminación lógica.
-- Envío mediante el binding estructurado `send_email`.
-- Almacenamiento del mensaje MIME entrante en R2.
-- Descarga de adjuntos desde R2 con autorización por buzón.
-- Índices y metadatos en D1.
-- Autenticación mediante Cloudflare Access.
-- Aislamiento de buzones por la dirección autenticada.
-- Soporte opcional para administradores mediante `ADMIN_EMAILS`.
+## Funciones
+
+- Bandejas de recibidos, enviados y papelera.
+- Búsqueda por remitente, asunto y vista previa, con paginación por cursor.
+- Lectura en texto seguro, marcado leído/no leído, restauración y eliminación lógica.
+- Redacción con Para, CC, CCO y hasta 10 adjuntos / 3 MiB en total.
+- Recepción con Email Routing y envío con el binding estructurado de Email Service.
+- MIME original, cuerpos y adjuntos en R2; solo metadatos e índices en D1.
+- Diseño responsive: tres paneles en escritorio, dos en tablet y una vista en móvil.
+- Navegación por teclado, estados vacíos/error/offline y regiones accesibles `aria-live`.
 
 ## Arquitectura
 
-```text
-Internet
-   │
-   ▼
-Cloudflare Email Routing
-   │
-   ▼
-Worker email()
-   ├── R2: MIME original, adjuntos y registro de enviados
-   └── D1: índices, cuerpos, estado y permisos por buzón
-
-Navegador
-   │
-   ▼
-Cloudflare Access
-   │
-   ▼
-Worker fetch()
-   ├── Webmail
-   ├── API de mensajes
-   └── Email Service send_email
+```mermaid
+flowchart LR
+  Internet --> Routing[Cloudflare Email Routing]
+  Routing --> EmailHandler[Worker email()]
+  Browser[Navegador] --> Access[Cloudflare Access]
+  Access --> FetchHandler[Worker fetch()]
+  FetchHandler --> Assets[Static Assets]
+  FetchHandler --> API[API Webmail]
+  API --> EmailService[Cloudflare Email Service]
+  EmailHandler --> D1[(D1)]
+  EmailHandler --> R2[(R2)]
+  API --> D1
+  API --> R2
 ```
+
+D1 nunca devuelve cuerpos completos al listar mensajes. Un `GET /api/messages/:id` carga un solo cuerpo desde R2. El HTML recibido se conserva únicamente dentro del MIME original; la interfaz muestra una representación de texto para impedir contenido activo dentro del origen autenticado.
+
+## Controles de seguridad
+
+- Verificación criptográfica de `Cf-Access-Jwt-Assertion` con JWKS, `issuer` y `audience`; no se confía en headers de identidad sin firma.
+- `workers.dev` y URLs de preview desactivados; dominio de producción `mail.relead.com.mx`.
+- CSP sin `unsafe-inline`, headers anti-framing, HSTS y comprobación estricta de mismo origen en mutaciones.
+- Autorización por buzón en mensajes y adjuntos.
+- Envío idempotente mediante `clientRequestId`, persistido como `pending` antes de invocar Email Service, con outbox de reconciliación en R2.
+- Límites atómicos por minuto y cuota global diaria de destinatarios, además de límites de cuerpos y adjuntos.
+- Admisión entrante por allowlist, cuotas por buzón/remitente/dominio y deduplicación antes de parsear el MIME.
+- Deduplicación entrante por `Message-ID` o SHA-256 del MIME.
+- Papelera con retención de 30 días y limpieza diaria coordinada de R2 + D1.
+- Workflows con Actions fijadas por SHA y secretos de Cloudflare disponibles solo durante migración/despliegue.
 
 ## Recursos configurados
 
-- Dominio: `relead.com.mx`
-- Worker: `serverless-webmail`
-- D1: `serverless-webmail`
-- D1 ID: `d0509d70-8784-4620-92a0-6406a8ecb7de`
+- Worker: `cloudflare-serverless-webmail`
+- Dominio: `mail.relead.com.mx`
+- D1: `serverless-webmail` (`d0509d70-8784-4620-92a0-6406a8ecb7de`)
 - R2: `serverless-webmail-messages`
-- Remitente de respaldo: `mail@relead.com.mx`
-
-## Instalación
-
-```bash
-npm install
-npm run typecheck
-```
-
-## Base de datos
-
-Aplicar migraciones localmente:
-
-```bash
-npm run db:local
-```
-
-Aplicar migraciones al D1 remoto:
-
-```bash
-npm run db:remote
-```
+- Access team: `relead.cloudflareaccess.com`
+- Access audience: configurada en `wrangler.jsonc`
+- Remitente predeterminado: `mail@relead.com.mx`
+- Buzones entrantes: `recalc`, `ricardomartinez`, `dam_rk` y `mail` en `@relead.com.mx`
 
 ## Desarrollo
 
+Requiere Node.js 20 o posterior.
+
 ```bash
+npm ci
+npm run db:local
 npm run dev
 ```
 
-Para pruebas locales sin Cloudflare Access, cambia temporalmente:
+`npm run dev` activa explícitamente una identidad local `mail@relead.com.mx`. Esas variables se pasan solo al proceso de `wrangler dev`; la configuración de producción permanece cerrada y exige Access.
 
-```json
-"ACCESS_REQUIRED": "false"
+Validación completa:
+
+```bash
+npm run check
+npm run db:local
+npm run deploy:dry-run
 ```
-
-Y envía el encabezado:
-
-```text
-x-dev-user: mail@relead.com.mx
-```
-
-No dejes `ACCESS_REQUIRED=false` en producción.
 
 ## Despliegue
+
+1. Confirma que D1, R2, Email Service, Email Routing y la aplicación de Access existen.
+2. Revisa `MAIL_DOMAIN`, `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` en `wrangler.jsonc`.
+3. Revisa `ALLOWED_MAILBOXES`; incluso con catch-all activo, el Worker rechazará cualquier destinatario fuera de esa lista.
+4. Aplica la migración y despliega:
 
 ```bash
 npm run db:remote
 npm run deploy
 ```
 
-Después del primer despliegue:
+La aplicación de Access de `mail.relead.com.mx` debe permitir únicamente identidades `@relead.com.mx`. Cada identidad abre y envía desde su mismo buzón. `ADMIN_EMAILS` habilita acceso transversal y debe mantenerse vacío salvo necesidad explícita.
 
-1. En Cloudflare Email Service, incorpora `relead.com.mx` para envío y routing.
-2. Crea una regla de Email Routing para cada buzón o configura el catch-all hacia `serverless-webmail`.
-3. Crea una aplicación de Cloudflare Access para la URL del Worker o para un dominio como `mail.relead.com.mx`.
-4. Permite únicamente usuarios autorizados.
-5. Cada usuario verá por defecto el buzón que coincide con su identidad de Access.
-6. Agrega administradores en `ADMIN_EMAILS`, separados por comas, únicamente cuando necesites acceso transversal.
+En GitHub Actions se requieren los secretos `CLOUDFLARE_ACCOUNT_ID` y `CLOUDFLARE_API_TOKEN`, con un token limitado a Worker Scripts, D1, R2, rutas y el alcance mínimo necesario.
 
-Ejemplo:
-
-```json
-"ADMIN_EMAILS": "admin@relead.com.mx"
-```
-
-## Modelo de acceso
-
-- `usuario@relead.com.mx` puede abrir y enviar desde `usuario@relead.com.mx`.
-- Las direcciones con `+tag` se almacenan en el buzón base.
-- Un administrador declarado en `ADMIN_EMAILS` puede consultar otros buzones usando `?mailbox=`.
-- El Worker rechaza solicitudes mutables con un origen distinto.
-
-## API principal
+## API
 
 ```text
 GET    /api/session
-GET    /api/messages?folder=inbox
-GET    /api/messages?folder=sent
+GET    /api/messages?folder=inbox|sent|trash&q=&before=&limit=30
 GET    /api/messages/:id
-PATCH  /api/messages/:id
-DELETE /api/messages/:id
+PATCH  /api/messages/:id                { isRead?, isDeleted? }
+DELETE /api/messages/:id                eliminación lógica
 GET    /api/attachments/:id
-POST   /api/send
+POST   /api/messages/send               multipart/form-data
+GET    /health
 ```
 
-## Limitaciones del MVP
+El envío multipart acepta `clientRequestId`, `to`, `cc`, `bcc`, `subject`, `text` y campos repetidos `attachments`.
 
-- No ofrece IMAP ni POP3.
-- La interfaz de composición todavía no adjunta archivos.
-- No incluye búsqueda de texto completo, carpetas personalizadas ni hilos.
-- Antes de uso masivo conviene añadir rate limiting, retención, cuarentena y análisis antimalware.
+## Alcance
+
+Este proyecto no implementa IMAP/POP3, borradores sincronizados, hilos ni renderizado de HTML remoto. Para operación de alto volumen conviene añadir cuarentena/antimalware, reputación de remitentes y métricas de alertamiento específicas del negocio.
+
+Los iconos de interfaz provienen de Lucide y conservan su licencia ISC en `public/icons/LICENSE`.

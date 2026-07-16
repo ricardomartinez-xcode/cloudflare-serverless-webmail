@@ -1,120 +1,485 @@
-import type { Env } from "./types";
+import type { StoredBody } from "./types";
 import { MAX_RECIPIENTS } from "./types";
 import {
   canonicalMailbox,
+  HttpError,
   isAdmin,
   isDomainAddress,
+  isUuid,
   isValidAddress,
   json,
+  makeSnippet,
   normalizeAddress,
-  parseRecipients
+  parseAddressList,
+  positiveInteger,
+  safeFilename,
+  safeMimeType,
+  truncateUtf8
 } from "./utils";
+
+interface PreparedAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  content: ArrayBuffer;
+  objectKey: string;
+}
+
+interface ExistingSend {
+  id: string;
+  delivery_status: string;
+  message_id: string | null;
+}
+
+interface OutboxMarker {
+  id: string;
+  status: "sending" | "accepted" | "failed" | "unknown";
+  createdAt: string;
+  messageId?: string;
+  error?: string;
+}
+
+const OUTBOUND_MAILBOX_MINUTE_LIMIT = 10;
+const OUTBOUND_DAILY_RECIPIENT_LIMIT = 180;
+
+async function finalizeOutboxMarker(
+  env: Env,
+  markerKey: string,
+  marker: OutboxMarker
+): Promise<void> {
+  if (marker.status === "accepted" && marker.messageId) {
+    await env.WEBMAIL_DB.prepare(
+      "UPDATE messages SET delivery_status = 'accepted', message_id = ?, delivery_error = NULL WHERE id = ?"
+    ).bind(marker.messageId, marker.id).run();
+  } else if (marker.status === "failed" || marker.status === "unknown") {
+    await env.WEBMAIL_DB.prepare(
+      "UPDATE messages SET delivery_status = ?, delivery_error = ? WHERE id = ? AND delivery_status = 'pending'"
+    ).bind(marker.status, marker.error || `delivery_${marker.status}`, marker.id).run();
+  } else {
+    const createdAt = new Date(marker.createdAt).getTime();
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt < 15 * 60_000) return;
+    await env.WEBMAIL_DB.prepare(
+      "UPDATE messages SET delivery_status = 'unknown', delivery_error = 'delivery_outcome_unknown' WHERE id = ? AND delivery_status = 'pending'"
+    ).bind(marker.id).run();
+  }
+  await env.MAIL_STORE.delete(markerKey);
+}
+
+export async function reconcileAcceptedOutbox(env: Env): Promise<void> {
+  const listed = await env.MAIL_STORE.list({ prefix: "outbox/attempts/", limit: 100 });
+  let reconciled = 0;
+  for (const entry of listed.objects) {
+    try {
+      const object = await env.MAIL_STORE.get(entry.key);
+      if (!object) continue;
+      const marker = JSON.parse(await object.text()) as Partial<OutboxMarker>;
+      if (
+        !isUuid(marker.id || "") ||
+        !["sending", "accepted", "failed", "unknown"].includes(marker.status || "") ||
+        typeof marker.createdAt !== "string" ||
+        (marker.status === "accepted" && typeof marker.messageId !== "string")
+      ) {
+        console.error("outbox_marker_invalid", { key: entry.key });
+        continue;
+      }
+      await finalizeOutboxMarker(env, entry.key, marker as OutboxMarker);
+      reconciled += 1;
+    } catch (error) {
+      console.error("outbox_reconciliation_failed", { key: entry.key, error });
+    }
+  }
+  console.info("outbox_reconciliation_completed", { reconciled });
+}
+
+function formString(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+}
+
+async function cleanupObjects(env: Env, keys: string[]): Promise<void> {
+  for (const key of keys) {
+    try {
+      await env.MAIL_STORE.delete(key);
+    } catch (error) {
+      console.error("outbound_r2_cleanup_failed", { key, error });
+    }
+  }
+}
+
+function idempotentResponse(existing: ExistingSend): Response {
+  if (existing.delivery_status === "accepted") {
+    return json({
+      ok: true,
+      id: existing.id,
+      messageId: existing.message_id,
+      deliveryStatus: "accepted",
+      idempotent: true
+    });
+  }
+  if (existing.delivery_status === "pending") {
+    return json({
+      ok: true,
+      id: existing.id,
+      deliveryStatus: "pending",
+      idempotent: true
+    }, 202);
+  }
+  if (existing.delivery_status === "unknown") {
+    return json({
+      error: "The provider outcome is unknown; sending this draft again could create a duplicate",
+      code: "delivery_outcome_unknown",
+      id: existing.id
+    }, 409);
+  }
+  return json({
+    error: "This draft was already attempted and was not accepted",
+    code: "idempotency_conflict",
+    id: existing.id
+  }, 409);
+}
 
 export async function sendMessage(
   request: Request,
   env: Env,
-  user: string
+  user: string,
+  ctx: ExecutionContext
 ): Promise<Response> {
-  const body = (await request.json()) as {
-    from?: string;
-    to?: string[];
-    cc?: string[];
-    bcc?: string[];
-    subject?: string;
-    text?: string;
-    html?: string;
-    replyTo?: string;
-  };
-
-  const to = parseRecipients(body.to);
-  const cc = parseRecipients(body.cc);
-  const bcc = parseRecipients(body.bcc);
-  const totalRecipients = to.length + cc.length + bcc.length;
-
-  if (!to.length) return json({ error: "At least one recipient is required" }, 400);
-  if (totalRecipients > MAX_RECIPIENTS) {
-    return json(
-      { error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` },
-      400
-    );
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+    return json({ error: "multipart/form-data is required" }, 415);
   }
 
-  const requestedFrom = body.from ? normalizeAddress(body.from) : null;
-  const from = requestedFrom ||
-    (isDomainAddress(user, env.MAIL_DOMAIN)
-      ? user
-      : normalizeAddress(env.DEFAULT_FROM));
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new HttpError(400, "Invalid form data");
+  }
 
+  const clientRequestId = formString(form, "clientRequestId").trim();
+  if (!isUuid(clientRequestId)) {
+    return json({ error: "A valid clientRequestId is required" }, 400);
+  }
+
+  const requestedFrom = normalizeAddress(formString(form, "from"));
+  const userAddress = normalizeAddress(user);
+  const from = requestedFrom || (
+    isDomainAddress(userAddress, env.MAIL_DOMAIN)
+      ? userAddress
+      : normalizeAddress(env.DEFAULT_FROM)
+  );
   if (!isValidAddress(from) || !isDomainAddress(from, env.MAIL_DOMAIN)) {
-    return json(
-      { error: "Sender must belong to the configured mail domain" },
-      400
-    );
+    return json({ error: "Sender must belong to the configured mail domain" }, 400);
   }
-
-  if (from !== normalizeAddress(user) && !isAdmin(user, env)) {
+  if (from !== userAddress && !isAdmin(user, env)) {
     return json({ error: "You cannot send from this address" }, 403);
   }
 
-  const subject = (body.subject || "").trim().slice(0, 998);
-  const text = body.text || "";
-  const html = body.html || undefined;
+  const mailbox = canonicalMailbox(from);
+  const existing = await env.WEBMAIL_DB.prepare(
+    `SELECT id, delivery_status, message_id FROM messages
+     WHERE mailbox = ? AND direction = 'outbound' AND client_request_id = ?`
+  ).bind(mailbox, clientRequestId).first<ExistingSend>();
+  if (existing) return idempotentResponse(existing);
 
-  if (!text.trim() && !html?.trim()) {
-    return json({ error: "Message body is required" }, 400);
+  const parsedTo = parseAddressList(formString(form, "to"));
+  const parsedCc = parseAddressList(formString(form, "cc"));
+  const parsedBcc = parseAddressList(formString(form, "bcc"));
+  const invalid = [...parsedTo.invalid, ...parsedCc.invalid, ...parsedBcc.invalid];
+  if (invalid.length) return json({ error: "One or more recipients are invalid" }, 400);
+
+  const to = parsedTo.addresses;
+  const toSet = new Set(to);
+  const cc = parsedCc.addresses.filter((address) => !toSet.has(address));
+  const visibleSet = new Set([...to, ...cc]);
+  const bcc = parsedBcc.addresses.filter((address) => !visibleSet.has(address));
+  const totalRecipients = to.length + cc.length + bcc.length;
+  if (!to.length) return json({ error: "At least one To recipient is required" }, 400);
+  if (totalRecipients > MAX_RECIPIENTS) {
+    return json({ error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` }, 400);
   }
 
-  const result = await env.SEND_EMAIL.send({
-    from,
-    to,
-    ...(cc.length ? { cc } : {}),
-    ...(bcc.length ? { bcc } : {}),
-    ...(body.replyTo && isValidAddress(body.replyTo)
-      ? { replyTo: normalizeAddress(body.replyTo) }
-      : {}),
-    subject,
-    text,
-    ...(html ? { html } : {})
-  });
+  const replyToCandidate = normalizeAddress(formString(form, "replyTo"));
+  if (replyToCandidate && !isValidAddress(replyToCandidate)) {
+    return json({ error: "Reply-To is invalid" }, 400);
+  }
+  const subject = formString(form, "subject").trim().slice(0, 998);
+  const rawText = formString(form, "text");
+  if (!rawText.trim()) return json({ error: "Message body is required" }, 400);
+  const bodyLimit = positiveInteger(env.MAX_BODY_BYTES, 2 * 1024 * 1024);
+  const limitedText = truncateUtf8(rawText, bodyLimit);
+  if (limitedText.truncated) return json({ error: "Message body exceeds the size limit" }, 413);
+
+  const maxAttachments = positiveInteger(env.MAX_OUTBOUND_ATTACHMENTS, 10);
+  const maxAttachmentBytes = positiveInteger(
+    env.MAX_OUTBOUND_ATTACHMENT_BYTES,
+    3 * 1024 * 1024
+  );
+  const attachmentEntries = form.getAll("attachments");
+  if (attachmentEntries.some((entry) => typeof entry === "string")) {
+    return json({ error: "Invalid attachment payload" }, 400);
+  }
+  const files = attachmentEntries as File[];
+  if (files.length > maxAttachments) {
+    return json({ error: `A maximum of ${maxAttachments} attachments is allowed` }, 400);
+  }
+  const totalAttachmentBytes = files.reduce((total, file) => total + file.size, 0);
+  if (totalAttachmentBytes > maxAttachmentBytes) {
+    return json({ error: "Attachments exceed the size limit" }, 413);
+  }
+  const textBytes = new TextEncoder().encode(rawText).byteLength;
+  const estimatedMimeBytes = textBytes + Math.ceil(totalAttachmentBytes / 3) * 4 + 64 * 1024;
+  if (estimatedMimeBytes > 4_500_000) {
+    return json({ error: "The composed email would exceed the provider size limit" }, 413);
+  }
+
+  const minuteStart = new Date(Date.now() - 60_000).toISOString();
+  const dayStart = new Date(Date.now() - 86_400_000).toISOString();
+  const usage = await env.WEBMAIL_DB.prepare(
+    `SELECT
+       COALESCE(SUM(CASE WHEN mailbox = ? AND received_at >= ? THEN 1 ELSE 0 END), 0) AS minute_count,
+       COALESCE(SUM(recipient_count), 0) AS day_recipient_count
+     FROM messages
+     WHERE direction = 'outbound'
+       AND delivery_status IN ('pending', 'accepted') AND received_at >= ?`
+  ).bind(mailbox, minuteStart, dayStart).first<{
+    minute_count: number;
+    day_recipient_count: number;
+  }>();
+  if ((usage?.minute_count ?? 0) >= OUTBOUND_MAILBOX_MINUTE_LIMIT) {
+    return json({ error: "Send rate limit reached. Try again shortly." }, 429);
+  }
+  if ((usage?.day_recipient_count ?? 0) + totalRecipients > OUTBOUND_DAILY_RECIPIENT_LIMIT) {
+    return json({ error: "Daily send limit reached." }, 429);
+  }
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const sourceKey = `outbound/${now.slice(0, 10)}/${id}.json`;
-  const record = {
-    from,
-    to,
-    cc,
-    bcc,
-    subject,
-    text,
-    html: html ?? null,
-    providerMessageId: result.messageId,
-    sentAt: now
-  };
+  const datePath = now.slice(0, 10);
+  const bodyKey = `bodies/outbound/${datePath}/${id}.json`;
+  const storedBody: StoredBody = { text: rawText, hasHtml: false, truncated: false };
+  const preparedAttachments: PreparedAttachment[] = [];
+  for (const file of files) {
+    const attachmentId = crypto.randomUUID();
+    const filename = safeFilename(file.name || "attachment.bin");
+    preparedAttachments.push({
+      id: attachmentId,
+      filename,
+      mimeType: safeMimeType(file.type || "application/octet-stream"),
+      content: await file.arrayBuffer(),
+      objectKey: `attachments/${id}/${attachmentId}-${filename}`
+    });
+  }
+  const objectKeys = [bodyKey, ...preparedAttachments.map((item) => item.objectKey)];
 
-  await env.MAIL_STORE.put(sourceKey, JSON.stringify(record), {
-    httpMetadata: { contentType: "application/json; charset=utf-8" }
-  });
+  try {
+    await env.MAIL_STORE.put(bodyKey, JSON.stringify(storedBody), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" }
+    });
+    for (const attachment of preparedAttachments) {
+      await env.MAIL_STORE.put(attachment.objectKey, attachment.content, {
+        httpMetadata: { contentType: attachment.mimeType }
+      });
+    }
 
-  await env.WEBMAIL_DB.prepare(
-    `INSERT INTO messages
-      (id, mailbox, direction, sender, to_json, cc_json, bcc_json, subject,
-       text_body, html_body, source_key, message_id, received_at, is_read)
-     VALUES (?, ?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-  ).bind(
+    const statements: D1PreparedStatement[] = [
+      env.WEBMAIL_DB.prepare(
+        `INSERT INTO messages
+          (id, mailbox, direction, sender, envelope_sender, reply_to,
+           to_json, cc_json, bcc_json, subject,
+           snippet, body_key, message_id, client_request_id, received_at, raw_size,
+           recipient_count, attachment_count, is_read, delivery_status, body_truncated)
+         VALUES (?, ?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, 'pending', 0)`
+      ).bind(
+        id,
+        mailbox,
+        from,
+        from,
+        replyToCandidate || null,
+        JSON.stringify(to),
+        JSON.stringify(cc),
+        JSON.stringify(bcc),
+        subject,
+        makeSnippet(rawText),
+        bodyKey,
+        clientRequestId,
+        now,
+        estimatedMimeBytes,
+        totalRecipients,
+        preparedAttachments.length
+      )
+    ];
+    for (const attachment of preparedAttachments) {
+      statements.push(
+        env.WEBMAIL_DB.prepare(
+          `INSERT INTO attachments
+            (id, message_id, filename, mime_type, byte_size, object_key, content_id, disposition)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 'attachment')`
+        ).bind(
+          attachment.id,
+          id,
+          attachment.filename,
+          attachment.mimeType,
+          attachment.content.byteLength,
+          attachment.objectKey
+        )
+      );
+    }
+    await env.WEBMAIL_DB.batch(statements);
+  } catch (error) {
+    await cleanupObjects(env, objectKeys);
+    const raced = await env.WEBMAIL_DB.prepare(
+      `SELECT id, delivery_status, message_id FROM messages
+       WHERE mailbox = ? AND direction = 'outbound' AND client_request_id = ?`
+    ).bind(mailbox, clientRequestId).first<ExistingSend>();
+    if (raced) return idempotentResponse(raced);
+    const reason = error instanceof Error ? error.message : "";
+    if (reason.includes("outbound_minute_limit")) {
+      return json({ error: "Send rate limit reached. Try again shortly." }, 429);
+    }
+    if (reason.includes("outbound_daily_limit")) {
+      return json({ error: "Daily send limit reached." }, 429);
+    }
+    throw error;
+  }
+
+  const markerKey = `outbox/attempts/${id}.json`;
+  const sendingMarker: OutboxMarker = { id, status: "sending", createdAt: now };
+  try {
+    await env.MAIL_STORE.put(markerKey, JSON.stringify(sendingMarker), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" }
+    });
+  } catch (error) {
+    console.error("outbox_attempt_marker_failed", { messageId: id, error });
+    await env.WEBMAIL_DB.prepare(
+      "UPDATE messages SET delivery_status = 'failed', delivery_error = 'outbox_unavailable' WHERE id = ?"
+    ).bind(id).run();
+    return json({
+      error: "The message was not sent because delivery tracking is unavailable",
+      code: "outbox_unavailable",
+      id
+    }, 503);
+  }
+
+  let result: EmailSendResult;
+  try {
+    const builder: EmailMessageBuilder = {
+      from,
+      to,
+      ...(cc.length ? { cc } : {}),
+      ...(bcc.length ? { bcc } : {}),
+      ...(replyToCandidate ? { replyTo: replyToCandidate } : {}),
+      subject,
+      text: rawText,
+      ...(preparedAttachments.length
+        ? {
+            attachments: preparedAttachments.map((attachment) => ({
+              disposition: "attachment" as const,
+              filename: attachment.filename,
+              type: attachment.mimeType,
+              content: attachment.content
+            }))
+          }
+        : {})
+    };
+    result = await env.SEND_EMAIL.send(builder);
+  } catch (error) {
+    console.error("email_service_send_failed", {
+      messageId: id,
+      reason: error instanceof Error ? error.name : "unknown"
+    });
+    const marker: OutboxMarker = {
+      id,
+      status: "unknown",
+      createdAt: now,
+      error: "delivery_outcome_unknown"
+    };
+    try {
+      await env.MAIL_STORE.put(markerKey, JSON.stringify(marker), {
+        httpMetadata: { contentType: "application/json; charset=utf-8" }
+      });
+    } catch (markerError) {
+      console.error("outbox_unknown_marker_failed", { messageId: id, error: markerError });
+    }
+    try {
+      await env.WEBMAIL_DB.prepare(
+        "UPDATE messages SET delivery_status = 'unknown', delivery_error = 'delivery_outcome_unknown' WHERE id = ?"
+      ).bind(id).run();
+      ctx.waitUntil(
+        env.MAIL_STORE.delete(markerKey).catch((cleanupError) => {
+          console.error("outbox_unknown_marker_cleanup_failed", { messageId: id, error: cleanupError });
+        })
+      );
+    } catch (statusError) {
+      console.error("outbound_unknown_status_failed", { messageId: id, error: statusError });
+      ctx.waitUntil(
+        finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
+          console.error("outbox_unknown_reconciliation_failed", {
+            messageId: id,
+            error: reconciliationError
+          });
+        })
+      );
+    }
+    return json({
+      error: "The delivery provider did not confirm the final outcome; retrying could create a duplicate",
+      code: "delivery_outcome_unknown",
+      id
+    }, 503);
+  }
+
+  const marker: OutboxMarker = {
     id,
-    canonicalMailbox(from),
-    from,
-    JSON.stringify(to),
-    JSON.stringify(cc),
-    JSON.stringify(bcc),
-    subject,
-    text,
-    html ?? null,
-    sourceKey,
-    result.messageId,
-    now
-  ).run();
+    status: "accepted",
+    messageId: result.messageId,
+    createdAt: now
+  };
+  try {
+    await env.MAIL_STORE.put(markerKey, JSON.stringify(marker), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" }
+    });
+  } catch (error) {
+    console.error("outbox_marker_write_failed", { messageId: id, error });
+  }
 
-  return json({ ok: true, id, messageId: result.messageId }, 201);
+  try {
+    await env.WEBMAIL_DB.prepare(
+      "UPDATE messages SET delivery_status = 'accepted', message_id = ?, delivery_error = NULL WHERE id = ?"
+    ).bind(result.messageId, id).run();
+    ctx.waitUntil(
+      env.MAIL_STORE.delete(markerKey).catch((error) => {
+        console.error("accepted outbox marker cleanup failed", { id, error });
+      })
+    );
+  } catch (error) {
+    console.error("outbound_status_reconciliation_needed", { messageId: id, error });
+    ctx.waitUntil(
+      finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
+        console.error("outbox_reconciliation_retry_failed", {
+          messageId: id,
+          error: reconciliationError
+        });
+      })
+    );
+    return json({
+      ok: true,
+      accepted: true,
+      id,
+      messageId: result.messageId,
+      deliveryStatus: "pending"
+    }, 202);
+  }
+
+  console.info("outbound_accepted", {
+    messageId: id,
+    mailbox,
+    recipients: totalRecipients,
+    attachments: preparedAttachments.length
+  });
+  return json({
+    ok: true,
+    accepted: true,
+    id,
+    messageId: result.messageId,
+    deliveryStatus: "accepted"
+  }, 201);
 }

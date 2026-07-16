@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#f6f7f8">
+    <meta name="description" content="Webmail privado de Relead, protegido por Cloudflare Access.">
+    <title>Relead Mail</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#message-reader">Saltar al mensaje</a>
+
+    <div class="offline-banner" id="offline-banner" role="status" hidden>
+      Sin conexión. Puedes consultar lo que ya está abierto y reintentar las acciones al reconectar.
+    </div>
+
+    <div class="app-shell" id="app-shell" data-mobile-view="list">
+      <aside class="sidebar" id="sidebar" aria-label="Navegación del correo">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+          <div>
+            <p class="brand-name">Relead Mail</p>
+            <p class="brand-subtitle">Correo seguro</p>
+          </div>
+          <button class="icon-button mobile-only sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú"><img src="/icons/x.svg" alt=""></button>
+        </div>
+
+        <button class="primary-button compose-button" id="compose-button" type="button">
+          <img class="button-icon" src="/icons/plus.svg" alt="">
+          Redactar
+        </button>
+
+        <nav class="folder-nav" aria-label="Carpetas">
+          <button class="folder-button is-active" type="button" data-folder="inbox" aria-current="page">
+            <span class="folder-label"><img class="folder-icon" src="/icons/inbox.svg" alt=""> Recibidos</span>
+            <span class="folder-count" id="count-inbox" aria-label="Mensajes recibidos">—</span>
+          </button>
+          <button class="folder-button" type="button" data-folder="sent">
+            <span class="folder-label"><img class="folder-icon" src="/icons/send.svg" alt=""> Enviados</span>
+            <span class="folder-count" id="count-sent" aria-label="Mensajes enviados">—</span>
+          </button>
+          <button class="folder-button" type="button" data-folder="trash">
+            <span class="folder-label"><img class="folder-icon" src="/icons/trash-2.svg" alt=""> Papelera</span>
+            <span class="folder-count" id="count-trash" aria-label="Mensajes en papelera">—</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-spacer"></div>
+        <div class="account-card">
+          <span class="presence-dot" id="presence-dot" aria-hidden="true"></span>
+          <div class="account-copy">
+            <strong id="account-name">Conectando…</strong>
+            <span id="account-email">Cloudflare Access</span>
+          </div>
+        </div>
+        <p class="privacy-note">Sesión protegida por Cloudflare Access</p>
+      </aside>
+
+      <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
+
+      <section class="message-column" id="message-column" aria-labelledby="folder-title">
+        <header class="column-header">
+          <div class="column-title-row">
+            <button class="icon-button mobile-only" id="menu-button" type="button" aria-label="Abrir carpetas" aria-controls="sidebar" aria-expanded="false"><img src="/icons/menu.svg" alt=""></button>
+            <div>
+              <h1 id="folder-title" tabindex="-1">Recibidos</h1>
+              <p id="folder-summary" aria-live="polite">Cargando mensajes…</p>
+            </div>
+            <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Actualizar mensajes" title="Actualizar"><img src="/icons/refresh-cw.svg" alt=""></button>
+          </div>
+
+          <label class="search-box" for="message-search">
+            <img class="search-icon" src="/icons/search.svg" alt="">
+            <span class="sr-only">Buscar mensajes</span>
+            <input id="message-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar remitente, asunto o contenido">
+            <kbd aria-hidden="true">/</kbd>
+          </label>
+        </header>
+
+        <div class="list-status" id="list-status" role="status" aria-live="polite"></div>
+        <ul class="message-list" id="message-list" aria-label="Mensajes" aria-busy="true"></ul>
+
+        <div class="pagination" id="pagination" hidden>
+          <button class="secondary-button" id="load-more-button" type="button">Cargar más</button>
+        </div>
+      </section>
+
+      <main class="reader" id="message-reader" tabindex="-1" aria-label="Lectura del mensaje">
+        <div class="reader-mobile-bar mobile-only">
+          <button class="text-button" id="reader-back" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Mensajes</button>
+          <span class="reader-mobile-title">Relead Mail</span>
+        </div>
+        <div class="reader-content" id="reader-content">
+          <section class="reader-placeholder" aria-labelledby="reader-placeholder-title">
+            <div class="placeholder-symbol" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+            <h2 id="reader-placeholder-title">Selecciona un mensaje</h2>
+            <p>Elige un correo de la lista para leerlo aquí.</p>
+            <button class="secondary-button" id="placeholder-compose" type="button">Redactar un correo</button>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <dialog class="composer" id="composer-dialog" aria-labelledby="composer-title">
+      <form class="composer-form" id="composer-form" enctype="multipart/form-data">
+        <header class="composer-header">
+          <div>
+            <p class="eyebrow">Mensaje nuevo</p>
+            <h2 id="composer-title">Redactar correo</h2>
+          </div>
+          <button class="icon-button" id="composer-close" type="button" aria-label="Cerrar redacción"><img src="/icons/x.svg" alt=""></button>
+        </header>
+
+        <div class="composer-fields">
+          <div class="field recipient-field">
+            <label for="compose-to">Para</label>
+            <input id="compose-to" name="to" type="text" autocomplete="email" inputmode="email" required placeholder="persona@ejemplo.com" aria-describedby="recipient-help compose-error">
+            <button class="text-button cc-toggle" id="cc-toggle" type="button" aria-expanded="false" aria-controls="optional-recipients">CC / CCO</button>
+          </div>
+          <p class="field-help" id="recipient-help">Separa varios destinatarios con comas.</p>
+
+          <div class="optional-recipients" id="optional-recipients" hidden>
+            <div class="field">
+              <label for="compose-cc">CC</label>
+              <input id="compose-cc" name="cc" type="text" autocomplete="email" inputmode="email" aria-describedby="compose-error">
+            </div>
+            <div class="field">
+              <label for="compose-bcc">CCO</label>
+              <input id="compose-bcc" name="bcc" type="text" autocomplete="email" inputmode="email" aria-describedby="compose-error">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="compose-subject">Asunto</label>
+            <input id="compose-subject" name="subject" type="text" maxlength="998" placeholder="Escribe un asunto">
+          </div>
+
+          <div class="field body-field">
+            <label for="compose-text">Mensaje</label>
+            <textarea id="compose-text" name="text" rows="12" maxlength="2000000" required placeholder="Escribe tu mensaje…"></textarea>
+          </div>
+
+          <div class="attachment-picker">
+            <input class="visually-hidden-input" id="compose-attachments" name="attachments" type="file" multiple>
+            <label class="secondary-button file-button" for="compose-attachments"><img class="button-icon" src="/icons/paperclip.svg" alt=""> Adjuntar archivos</label>
+            <span class="attachment-limit">Hasta 10 archivos, 3 MB en total</span>
+          </div>
+          <ul class="selected-files" id="selected-files" aria-label="Archivos seleccionados"></ul>
+          <p class="form-error" id="compose-error" role="alert" hidden></p>
+        </div>
+
+        <footer class="composer-footer">
+          <button class="text-button danger-text" id="discard-button" type="button">Descartar</button>
+          <button class="primary-button send-button" id="send-button" type="submit">
+            <span class="button-label">Enviar</span>
+            <span class="button-progress" hidden>Enviando…</span>
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <noscript>Necesitas activar JavaScript para usar Relead Mail.</noscript>
+  </body>
+</html>

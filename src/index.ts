@@ -1,5 +1,14 @@
 import { storeInboundMessage } from "./inbound";
 import {
+  authenticateRequest,
+  cleanupAuthRecords,
+  handleAuthenticatedAuth,
+  handlePublicAuth,
+  isPublicAuthPath,
+  requireCsrf
+} from "./auth";
+import { handleAdminRequest } from "./admin";
+import {
   deleteMessage,
   getAttachment,
   getMessage,
@@ -9,22 +18,18 @@ import {
 import { reconcileAcceptedOutbox, sendMessage } from "./outbound";
 import { cleanupExpiredTrash } from "./retention";
 import {
-  canonicalMailbox,
-  checkSameOrigin,
-  currentUser,
   HttpError,
-  isAdmin,
-  isDomainAddress,
   json
 } from "./utils";
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
   "style-src 'self'",
   "img-src 'self' data:",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://challenges.cloudflare.com",
+  "frame-src https://challenges.cloudflare.com",
   "media-src 'none'",
   "object-src 'none'",
   "frame-ancestors 'none'",
@@ -62,50 +67,72 @@ async function handleFetch(
     return json({ ok: true, service: "serverless-webmail" });
   }
 
-  const user = await currentUser(request, env);
-  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !checkSameOrigin(request)) {
-    return json({ error: "Cross-origin request rejected" }, 403);
-  }
-
-  if (url.pathname === "/api/session" && request.method === "GET") {
-    const mailbox = isDomainAddress(user, env.MAIL_DOMAIN)
-      ? canonicalMailbox(user)
-      : canonicalMailbox(env.DEFAULT_FROM);
+  if (url.pathname === "/api/auth/config" && request.method === "GET") {
     return json({
-      email: user,
-      mailbox,
-      admin: isAdmin(user, env),
-      domain: env.MAIL_DOMAIN
+      turnstile: {
+        enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
+        siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
+      },
+      password: { minLength: 12, maxLength: 256 }
     });
   }
 
-  if (url.pathname === "/api/messages" && request.method === "GET") {
-    return listMessages(request, env, user);
+  if (isPublicAuthPath(url.pathname)) {
+    const response = await handlePublicAuth(request, env);
+    return response ?? json({ error: "Method not allowed" }, 405);
   }
 
-  if (
-    (url.pathname === "/api/messages/send" || url.pathname === "/api/send") &&
-    request.method === "POST"
-  ) {
-    return sendMessage(request, env, user, ctx);
-  }
+  if (url.pathname.startsWith("/api/")) {
+    const principal = await authenticateRequest(request, env);
+    const authResponse = await handleAuthenticatedAuth(request, env, principal);
+    if (authResponse) return authResponse;
 
-  const messageMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)$/i);
-  if (messageMatch) {
-    const id = messageMatch[1];
-    if (request.method === "GET") return getMessage(id, env, user);
-    if (request.method === "PATCH") return updateMessage(request, id, env, user);
-    if (request.method === "DELETE") return deleteMessage(id, env, user);
-    return json({ error: "Method not allowed" }, 405);
-  }
+    if (principal.user.mustChangePassword) {
+      throw new HttpError(403, "Password change required", "password_change_required");
+    }
 
-  const attachmentMatch = url.pathname.match(/^\/api\/attachments\/([a-f0-9-]+)$/i);
-  if (attachmentMatch) {
-    if (request.method === "GET") return getAttachment(attachmentMatch[1], env, user);
-    return json({ error: "Method not allowed" }, 405);
-  }
+    if (url.pathname.startsWith("/api/admin/")) {
+      return await handleAdminRequest(request, env, principal) ?? json({ error: "Not found" }, 404);
+    }
 
-  if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      await requireCsrf(request, principal);
+    }
+
+    if (url.pathname === "/api/messages" && request.method === "GET") {
+      return listMessages(request, env, principal);
+    }
+
+    if (
+      (url.pathname === "/api/messages/send" || url.pathname === "/api/send") &&
+      request.method === "POST"
+    ) {
+      return sendMessage(request, env, principal, ctx);
+    }
+
+    const messageMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)$/i);
+    if (messageMatch) {
+      const id = messageMatch[1];
+      if (request.method === "GET") return getMessage(id, env, principal);
+      if (request.method === "PATCH") {
+        const contentType = request.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().startsWith("application/json")) {
+          return json({ error: "application/json is required" }, 415);
+        }
+        return updateMessage(request, id, env, principal);
+      }
+      if (request.method === "DELETE") return deleteMessage(id, env, principal);
+      return json({ error: "Method not allowed" }, 405);
+    }
+
+    const attachmentMatch = url.pathname.match(/^\/api\/attachments\/([a-f0-9-]+)$/i);
+    if (attachmentMatch) {
+      if (request.method === "GET") return getAttachment(attachmentMatch[1], env, principal);
+      return json({ error: "Method not allowed" }, 405);
+    }
+
+    return json({ error: "Not found" }, 404);
+  }
 
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
@@ -150,7 +177,10 @@ export default {
   ): Promise<void> {
     ctx.waitUntil((async () => {
       await reconcileAcceptedOutbox(env);
-      if (controller.cron === "17 3 * * *") await cleanupExpiredTrash(env);
+      if (controller.cron === "17 3 * * *") {
+        await cleanupExpiredTrash(env);
+        await cleanupAuthRecords(env);
+      }
     })());
   }
 } satisfies ExportedHandler<Env>;

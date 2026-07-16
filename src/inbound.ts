@@ -1,7 +1,7 @@
 import PostalMime from "postal-mime";
 import type { ParsedAttachment, StoredBody } from "./types";
+import { resolveActiveRecipient } from "./authorization";
 import {
-  canonicalMailbox,
   isDomainAddress,
   isValidAddress,
   makeSnippet,
@@ -73,21 +73,12 @@ export async function storeInboundMessage(
     return;
   }
 
-  const mailbox = canonicalMailbox(recipient);
-  const allowedMailboxes = new Set(
-    env.ALLOWED_MAILBOXES.split(",")
-      .map(canonicalMailbox)
-      .filter(isValidAddress)
-  );
-  if (!allowedMailboxes.size) {
-    console.error("inbound_allowlist_missing");
-    message.setReject("Mailbox service is not configured");
-    return;
-  }
-  if (!allowedMailboxes.has(mailbox)) {
+  const resolvedMailbox = await resolveActiveRecipient(env, recipient);
+  if (!resolvedMailbox) {
     message.setReject("Unknown mailbox");
     return;
   }
+  const mailbox = resolvedMailbox.address;
 
   const headerMessageId = message.headers.get("message-id")?.trim().slice(0, 998);
   if (headerMessageId) {
@@ -194,10 +185,14 @@ export async function storeInboundMessage(
 
   const originalText = parsed.text || (parsed.html ? textFromHtml(parsed.html) : "");
   const limitedBody = truncateUtf8(originalText, maxBodyBytes);
+  const limitedHtml = parsed.html
+    ? truncateUtf8(parsed.html, maxBodyBytes)
+    : { text: "", truncated: false };
   const storedBody: StoredBody = {
     text: limitedBody.text,
+    ...(limitedHtml.text ? { html: limitedHtml.text } : {}),
     hasHtml: Boolean(parsed.html),
-    truncated: limitedBody.truncated
+    truncated: limitedBody.truncated || limitedHtml.truncated
   };
   const senderCandidate = normalizeAddress(parsed.from?.address || message.from);
   const sender = isValidAddress(senderCandidate) ? senderCandidate : normalizeAddress(message.from);
@@ -226,13 +221,14 @@ export async function storeInboundMessage(
     const statements: D1PreparedStatement[] = [
       env.WEBMAIL_DB.prepare(
         `INSERT INTO messages
-          (id, mailbox, direction, sender, envelope_sender, reply_to,
+          (id, mailbox_id, mailbox, direction, sender, envelope_sender, reply_to,
            to_json, cc_json, bcc_json, subject,
            snippet, body_key, source_key, message_id, received_at, raw_size,
            recipient_count, attachment_count, is_read, delivery_status, body_truncated)
-         VALUES (?, ?, 'inbound', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'received', ?)`
+         VALUES (?, ?, ?, 'inbound', ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'received', ?)`
       ).bind(
         id,
+        resolvedMailbox.id,
         mailbox,
         sender,
         envelopeSender,
@@ -248,7 +244,7 @@ export async function storeInboundMessage(
         raw.byteLength,
         1 + cc.length,
         preparedAttachments.length,
-        limitedBody.truncated ? 1 : 0
+        limitedBody.truncated || limitedHtml.truncated ? 1 : 0
       )
     ];
 

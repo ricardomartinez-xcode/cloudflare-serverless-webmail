@@ -1,9 +1,7 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { MessageListRow, MessageRow } from "./types";
 
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const jwksByOrigin = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 export class HttpError extends Error {
   constructor(
@@ -52,87 +50,6 @@ export function isDomainAddress(value: string, domain: string): boolean {
   return at > 0 && normalized.slice(at + 1) === domain.trim().toLowerCase();
 }
 
-function adminEmails(env: Env): Set<string> {
-  return new Set(
-    env.ADMIN_EMAILS.split(",")
-      .map(normalizeAddress)
-      .filter(isValidAddress)
-  );
-}
-
-export function isAdmin(user: string, env: Env): boolean {
-  return adminEmails(env).has(normalizeAddress(user));
-}
-
-function accessOrigin(env: Env): string {
-  let url: URL;
-  try {
-    url = new URL(env.ACCESS_TEAM_DOMAIN);
-  } catch {
-    throw new HttpError(503, "Cloudflare Access is not configured", "auth_misconfigured");
-  }
-
-  if (
-    url.protocol !== "https:" ||
-    !url.hostname.endsWith(".cloudflareaccess.com") ||
-    url.pathname !== "/"
-  ) {
-    throw new HttpError(503, "Cloudflare Access is not configured", "auth_misconfigured");
-  }
-  return url.origin;
-}
-
-export async function currentUser(request: Request, env: Env): Promise<string> {
-  if (String(env.ACCESS_REQUIRED) !== "true") {
-    if (
-      String(env.ENVIRONMENT) !== "development" ||
-      String(env.DEV_AUTH_ENABLED) !== "true"
-    ) {
-      throw new HttpError(503, "Authentication is not safely configured", "auth_misconfigured");
-    }
-    const devUser = normalizeAddress(env.DEV_USER || "");
-    if (!isValidAddress(devUser)) {
-      throw new HttpError(503, "Development identity is not configured", "auth_misconfigured");
-    }
-    return devUser;
-  }
-
-  if (!env.ACCESS_AUD.trim()) {
-    throw new HttpError(503, "Cloudflare Access is not configured", "auth_misconfigured");
-  }
-
-  const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token) {
-    throw new HttpError(401, "Cloudflare Access authentication required", "authentication_required");
-  }
-
-  const origin = accessOrigin(env);
-  let jwks = jwksByOrigin.get(origin);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(`${origin}/cdn-cgi/access/certs`));
-    jwksByOrigin.set(origin, jwks);
-  }
-
-  try {
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: origin,
-      audience: env.ACCESS_AUD.trim()
-    });
-    const email = typeof payload.email === "string" ? normalizeAddress(payload.email) : "";
-    if (!isValidAddress(email)) throw new Error("JWT does not contain a valid email");
-    return email;
-  } catch (error) {
-    console.warn("access_jwt_rejected", {
-      reason: error instanceof Error ? error.name : "unknown"
-    });
-    throw new HttpError(401, "Cloudflare Access session is invalid", "authentication_invalid");
-  }
-}
-
-export function canAccessMailbox(user: string, mailbox: string, env: Env): boolean {
-  return canonicalMailbox(user) === canonicalMailbox(mailbox) || isAdmin(user, env);
-}
-
 export function parseStringArray(value: string): string[] {
   try {
     const parsed: unknown = JSON.parse(value);
@@ -169,9 +86,7 @@ export function safeMimeType(value: string): string {
 
 export function checkSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  if (origin) return origin === new URL(request.url).origin;
-  const fetchSite = request.headers.get("sec-fetch-site");
-  return fetchSite === "same-origin" || fetchSite === "none";
+  return origin === new URL(request.url).origin;
 }
 
 export function isUuid(value: string): boolean {

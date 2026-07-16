@@ -14,6 +14,32 @@
   const tabletQuery = window.matchMedia("(max-width: 860px)");
   const mobileQuery = window.matchMedia("(max-width: 680px)");
   const elements = {
+    bootView: byId("boot-view"),
+    authView: byId("auth-view"),
+    authTitle: byId("auth-title"),
+    authIntro: byId("auth-intro"),
+    authMessage: byId("auth-message"),
+    loginForm: byId("login-form"),
+    loginIdentifier: byId("login-identifier"),
+    loginPassword: byId("login-password"),
+    loginSubmit: byId("login-submit"),
+    turnstileContainer: byId("turnstile-container"),
+    setupForm: byId("setup-form"),
+    setupDisplayName: byId("setup-display-name"),
+    setupPassword: byId("setup-password"),
+    setupPasswordConfirm: byId("setup-password-confirm"),
+    setupBackLogin: byId("setup-back-login"),
+    requiredPasswordForm: byId("required-password-form"),
+    requiredCurrentPassword: byId("required-current-password"),
+    requiredNewPassword: byId("required-new-password"),
+    requiredNewPasswordConfirm: byId("required-new-password-confirm"),
+    recoveryForm: byId("recovery-form"),
+    recoveryIdentifier: byId("recovery-identifier"),
+    recoveryCode: byId("recovery-code"),
+    showRecovery: byId("show-recovery"),
+    authBackLogin: byId("auth-back-login"),
+    requiredLogout: byId("required-logout"),
+    skipLink: byId("skip-link"),
     shell: byId("app-shell"),
     sidebar: byId("sidebar"),
     navBackdrop: byId("nav-backdrop"),
@@ -32,6 +58,7 @@
     readerContent: byId("reader-content"),
     readerBack: byId("reader-back"),
     composeButton: byId("compose-button"),
+    composeFrom: byId("compose-from"),
     placeholderCompose: byId("placeholder-compose"),
     dialog: byId("composer-dialog"),
     form: byId("composer-form"),
@@ -52,13 +79,62 @@
     buttonProgress: document.querySelector(".button-progress"),
     accountName: byId("account-name"),
     accountEmail: byId("account-email"),
+    mailboxSelect: byId("mailbox-select"),
+    mailboxAccessNote: byId("mailbox-access-note"),
+    activeMailboxLabel: byId("active-mailbox-label"),
+    adminButton: byId("admin-button"),
+    changePasswordButton: byId("change-password-button"),
+    logoutAllButton: byId("logout-all-button"),
+    logoutButton: byId("logout-button"),
     presence: byId("presence-dot"),
     offlineBanner: byId("offline-banner"),
-    toastRegion: byId("toast-region")
+    toastRegion: byId("toast-region"),
+    passwordDialog: byId("password-dialog"),
+    passwordForm: byId("password-form"),
+    passwordDialogClose: byId("password-dialog-close"),
+    passwordCancel: byId("password-cancel"),
+    passwordCurrent: byId("password-current"),
+    passwordNew: byId("password-new"),
+    passwordConfirm: byId("password-confirm"),
+    passwordError: byId("password-error"),
+    adminView: byId("admin-view"),
+    adminBack: byId("admin-back-button"),
+    adminTitle: byId("admin-title"),
+    adminSearch: byId("admin-search"),
+    adminCreate: byId("admin-create-button"),
+    adminCombinedCreate: byId("admin-combined-create-button"),
+    adminList: byId("admin-record-list"),
+    adminListStatus: byId("admin-list-status"),
+    adminDetail: byId("admin-detail-content"),
+    adminDialog: byId("admin-dialog"),
+    adminDialogForm: byId("admin-dialog-form"),
+    adminDialogTitle: byId("admin-dialog-title"),
+    adminDialogContent: byId("admin-dialog-content"),
+    adminDialogError: byId("admin-dialog-error"),
+    adminDialogClose: byId("admin-dialog-close"),
+    adminDialogCancel: byId("admin-dialog-cancel"),
+    adminDialogSubmit: byId("admin-dialog-submit"),
+    sensitiveDialog: byId("sensitive-dialog"),
+    sensitiveTitle: byId("sensitive-title"),
+    sensitiveHelp: byId("sensitive-help"),
+    sensitiveValue: byId("sensitive-value"),
+    sensitiveCopy: byId("sensitive-copy"),
+    sensitiveClose: byId("sensitive-close"),
+    sensitiveDone: byId("sensitive-done")
   };
 
   const state = {
     session: null,
+    csrfToken: null,
+    authState: "boot",
+    setupToken: null,
+    activeMailboxId: null,
+    section: "mail",
+    adminTab: "users",
+    adminRecords: [],
+    adminSelectedId: null,
+    adminSearchTimer: null,
+    adminDialogMode: null,
     folder: "inbox",
     query: "",
     messages: [],
@@ -142,6 +218,7 @@
       subject: String(message.subject || "(Sin asunto)"),
       snippet: String(message.snippet || message.preview || ""),
       text: String(message.text || message.textBody || message.text_body || body.text || ""),
+      html: String(message.html || message.htmlBody || message.html_body || body.html || ""),
       receivedAt: String(message.receivedAt || message.received_at || message.createdAt || ""),
       isRead: Boolean(message.isRead ?? message.is_read),
       isDeleted: Boolean(message.isDeleted ?? message.is_deleted),
@@ -159,7 +236,7 @@
       if (code === "delivery_outcome_unknown") {
         return "El proveedor no confirmó el resultado final. Reenviar podría crear un duplicado; comprueba la carpeta Enviados antes de crear otro mensaje.";
       }
-      if (error.status === 401) return "Tu sesión expiró. Vuelve a autenticarte con Cloudflare Access.";
+      if (error.status === 401) return "Tu sesión expiró. Inicia sesión de nuevo.";
       if (error.status === 403) return "No tienes permiso para realizar esta acción.";
       if (error.status === 413) return "El mensaje o sus adjuntos superan el tamaño permitido.";
       if (error.status === 429) return "Se alcanzó el límite temporal de envíos. Espera un momento.";
@@ -172,7 +249,11 @@
   async function apiFetch(path, options) {
     const config = options ? { ...options } : {};
     const headers = new Headers(config.headers || {});
+    const method = String(config.method || "GET").toUpperCase();
     headers.set("accept", "application/json");
+    if (!["GET", "HEAD", "OPTIONS"].includes(method) && state.csrfToken) {
+      headers.set("x-csrf-token", state.csrfToken);
+    }
     if (config.body && typeof config.body === "string" && !headers.has("content-type")) {
       headers.set("content-type", "application/json; charset=utf-8");
     }
@@ -193,7 +274,11 @@
       const message = payload && typeof payload === "object"
         ? payload.error || payload.message
         : payload;
-      throw new ApiError(String(message || `Solicitud fallida (${response.status})`), response.status, payload);
+      const error = new ApiError(String(message || `Solicitud fallida (${response.status})`), response.status, payload);
+      if (response.status === 401 && state.session && !path.startsWith("/api/auth/login")) {
+        showLogin("Tu sesión expiró. Inicia sesión de nuevo.");
+      }
+      throw error;
     }
     return payload;
   }
@@ -249,6 +334,131 @@
     return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
   }
 
+  function activeMailbox() {
+    const mailboxes = state.session && Array.isArray(state.session.mailboxes)
+      ? state.session.mailboxes
+      : [];
+    return mailboxes.find((mailbox) => mailbox.id === state.activeMailboxId) || null;
+  }
+
+  function mailboxRoleLabel(role) {
+    return role === "owner" ? "Propietario" : role === "member" ? "Miembro" : "Solo lectura";
+  }
+
+  function mailboxStatusLabel(status) {
+    return status === "active" ? "Activo" : status === "pending" ? "Pendiente" :
+      status === "failed" ? "Falló" : "Deshabilitado";
+  }
+
+  function setAuthMessage(message) {
+    elements.authMessage.textContent = message || "";
+    elements.authMessage.hidden = !message;
+  }
+
+  function setAuthPanel(panel, title, intro) {
+    elements.loginForm.hidden = panel !== "login";
+    elements.setupForm.hidden = panel !== "setup";
+    elements.requiredPasswordForm.hidden = panel !== "password-change";
+    elements.recoveryForm.hidden = panel !== "recovery";
+    elements.authTitle.textContent = title;
+    elements.authIntro.textContent = intro;
+    state.authState = panel;
+    requestAnimationFrame(() => elements.authTitle.focus());
+  }
+
+  function showAuthView() {
+    elements.bootView.hidden = true;
+    elements.shell.hidden = true;
+    elements.shell.inert = true;
+    elements.authView.hidden = false;
+    elements.authView.inert = false;
+    elements.skipLink.href = "#auth-main";
+  }
+
+  function showLogin(message) {
+    state.session = null;
+    state.csrfToken = null;
+    state.activeMailboxId = null;
+    state.section = "mail";
+    if (state.listController) state.listController.abort();
+    if (state.readerController) state.readerController.abort();
+    for (const dialog of [elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog]) {
+      if (dialog && dialog.open) dialog.close();
+    }
+    showAuthView();
+    setAuthPanel("login", "Iniciar sesión", "Accede con tu correo o nombre de usuario.");
+    setAuthMessage(message || "");
+    elements.loginPassword.value = "";
+    document.title = "Relead Mail · Iniciar sesión";
+  }
+
+  function showSetup(token) {
+    state.setupToken = token;
+    state.session = null;
+    state.csrfToken = null;
+    showAuthView();
+    setAuthPanel("setup", "Configurar cuenta", "Elige tu nombre visible y una frase de contraseña segura.");
+    setAuthMessage("");
+    document.title = "Relead Mail · Configurar cuenta";
+  }
+
+  function showRequiredPassword() {
+    showAuthView();
+    setAuthPanel("password-change", "Actualiza tu contraseña", "Un administrador solicitó cambiar tu contraseña antes de continuar.");
+    setAuthMessage("");
+    document.title = "Relead Mail · Cambiar contraseña";
+  }
+
+  function showMailView() {
+    elements.bootView.hidden = true;
+    elements.authView.hidden = true;
+    elements.authView.inert = true;
+    elements.shell.hidden = false;
+    elements.shell.inert = false;
+    elements.messageColumn.hidden = false;
+    elements.reader.hidden = false;
+    elements.adminView.hidden = true;
+    state.section = "mail";
+    elements.skipLink.href = "#message-reader";
+  }
+
+  function renderMailboxSelector() {
+    const mailboxes = Array.isArray(state.session && state.session.mailboxes)
+      ? state.session.mailboxes
+      : [];
+    elements.mailboxSelect.replaceChildren();
+    for (const mailbox of mailboxes) {
+      const option = document.createElement("option");
+      option.value = String(mailbox.id);
+      option.textContent = `${mailbox.address} · ${mailboxRoleLabel(mailbox.role)} · ${mailboxStatusLabel(mailbox.status)}`;
+      elements.mailboxSelect.append(option);
+    }
+    const remembered = sessionStorage.getItem("relead.activeMailboxId");
+    const selected = mailboxes.find((mailbox) => mailbox.id === remembered) ||
+      mailboxes.find((mailbox) => mailbox.status === "active") || mailboxes[0] || null;
+    state.activeMailboxId = selected ? selected.id : null;
+    if (selected) elements.mailboxSelect.value = selected.id;
+    elements.mailboxSelect.disabled = mailboxes.length < 2;
+    updateMailboxUi();
+  }
+
+  function updateMailboxUi() {
+    const mailbox = activeMailbox();
+    const active = mailbox && mailbox.status === "active";
+    const writable = active && mailbox.role !== "readonly";
+    elements.activeMailboxLabel.textContent = mailbox ? mailbox.address : "Sin buzón asignado";
+    elements.composeFrom.textContent = mailbox ? mailbox.address : "—";
+    elements.composeButton.disabled = !writable;
+    elements.placeholderCompose.disabled = !writable;
+    elements.mailboxAccessNote.textContent = !mailbox
+      ? "No tienes buzones asignados."
+      : !active
+        ? `${mailboxStatusLabel(mailbox.status)} · el buzón no puede operar todavía.`
+        : mailbox.role === "readonly"
+          ? "Solo lectura · no puedes enviar ni modificar mensajes."
+          : `${mailboxRoleLabel(mailbox.role)} · lectura y envío habilitados.`;
+  }
+
   function syncResponsivePanels() {
     const view = elements.shell.dataset.mobileView || "list";
     const compact = tabletQuery.matches;
@@ -257,6 +467,7 @@
     elements.sidebar.inert = compact && !navigationOpen;
     elements.messageColumn.inert = navigationOpen || (mobile && view !== "list");
     elements.reader.inert = navigationOpen || (mobile && view !== "reader");
+    elements.adminView.inert = navigationOpen;
     elements.menuButton.setAttribute("aria-expanded", String(navigationOpen));
     elements.navBackdrop.hidden = !navigationOpen;
   }
@@ -293,8 +504,9 @@
     elements.presence.classList.toggle("is-online", online && Boolean(state.session));
     elements.refresh.disabled = !online;
     elements.sendButton.disabled = !online || elements.form.getAttribute("aria-busy") === "true";
-    if (online && state.session) elements.accountName.textContent = "En línea";
-    else if (state.session) elements.accountName.textContent = "Sin conexión";
+    if (state.session && state.session.user) {
+      elements.accountName.textContent = state.session.user.displayName || state.session.user.login;
+    }
   }
 
   function updateFolderControls() {
@@ -375,7 +587,7 @@
       retry.type = "button";
       retry.addEventListener("click", () => loadMessages());
       section.append(retry);
-    } else if (state.folder !== "trash") {
+    } else if (state.folder !== "trash" && activeMailbox() && activeMailbox().status === "active" && activeMailbox().role !== "readonly") {
       const compose = createElement("button", "secondary-button", "Redactar correo");
       compose.type = "button";
       compose.addEventListener("click", () => openComposer());
@@ -465,6 +677,18 @@
 
   async function loadMessages(options) {
     const appendResults = Boolean(options && options.append);
+    const mailbox = activeMailbox();
+    if (!mailbox || mailbox.status !== "active") {
+      state.messages = [];
+      state.nextCursor = null;
+      renderState(
+        mailbox ? "Buzón no disponible" : "Sin buzones asignados",
+        mailbox ? "Un administrador debe completar o reintentar su aprovisionamiento." : "Solicita a un administrador acceso a un buzón.",
+        false
+      );
+      updateFolderSummary();
+      return;
+    }
     if (!navigator.onLine) {
       if (!state.messages.length) renderState("Sin conexión", "Reconecta para cargar tus mensajes.", true);
       return;
@@ -483,6 +707,7 @@
     }
 
     const params = new URLSearchParams({ folder: state.folder, limit: String(LIMIT) });
+    params.set("mailboxId", mailbox.id);
     if (state.query) params.set("q", state.query);
     if (appendResults && state.nextCursor) params.set("before", state.nextCursor);
 
@@ -523,8 +748,10 @@
   }
 
   async function refreshCounts() {
+    const mailbox = activeMailbox();
+    if (!mailbox || mailbox.status !== "active") return;
     try {
-      const payload = await apiFetch("/api/messages?folder=inbox&limit=1");
+      const payload = await apiFetch(`/api/messages?folder=inbox&limit=1&mailboxId=${encodeURIComponent(mailbox.id)}`);
       readCounts(payload || {});
     } catch (_error) {
       // Counts are supportive information; the active list still remains usable.
@@ -540,6 +767,7 @@
     const text = createElement("p", null, "Elige un correo de la lista para leerlo aquí.");
     const compose = createElement("button", "secondary-button", "Redactar un correo");
     compose.type = "button";
+    compose.disabled = !activeMailbox() || activeMailbox().status !== "active" || activeMailbox().role === "readonly";
     compose.addEventListener("click", () => openComposer());
     append(section, symbol, title, text, compose);
     elements.readerContent.replaceChildren(section);
@@ -602,6 +830,10 @@
     );
     trash.setAttribute("aria-label", trashLabel);
     if (state.folder === "trash") unread.hidden = true;
+    const writable = activeMailbox() && activeMailbox().status === "active" && activeMailbox().role !== "readonly";
+    reply.hidden = !writable;
+    unread.hidden = unread.hidden || !writable;
+    trash.hidden = !writable;
     append(toolbar, reply, unread, spacer, trash);
 
     const head = createElement("header", "message-head");
@@ -640,8 +872,25 @@
     const body = createElement("section", "message-body");
     const pre = createElement("pre", null, message.text || "Este mensaje no tiene contenido de texto.");
     body.append(pre);
-    if (message.hasHtml && !message.text) {
-      body.append(createElement("p", "field-help", "El contenido HTML no se muestra para proteger tu sesión."));
+    if (message.hasHtml && message.html) {
+      const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión HTML segura");
+      htmlToggle.type = "button";
+      const frame = createElement("iframe", "message-html-frame");
+      frame.title = "Versión HTML aislada del mensaje";
+      frame.hidden = true;
+      frame.loading = "lazy";
+      frame.referrerPolicy = "no-referrer";
+      frame.setAttribute("sandbox", "");
+      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; media-src 'none'; form-action 'none'; base-uri 'none'"><meta name="referrer" content="no-referrer"><style>html{color:#111827;background:#fff;font:14px/1.55 system-ui,sans-serif}body{margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#9a3412}pre{white-space:pre-wrap}</style>${message.html}`;
+      htmlToggle.addEventListener("click", () => {
+        frame.hidden = !frame.hidden;
+        pre.hidden = !frame.hidden;
+        htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
+      });
+      body.prepend(htmlToggle);
+      body.append(frame);
+    } else if (message.hasHtml && !message.text) {
+      body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
     append(article, toolbar, head, body);
@@ -712,13 +961,19 @@
       const message = normalizeMessage(payload && payload.message ? payload.message : payload);
       state.selectedMessage = message;
       const listMessage = state.messages.find((item) => item.id === id);
-      if (listMessage) listMessage.isRead = true;
-      updateCardSelection();
       const card = byId(`message-${id}`);
-      if (card) {
-        card.classList.remove("is-unread");
-        if (listMessage) updateMessageCardAccessibility(card, listMessage, true);
+      if (!message.isRead && activeMailbox() && activeMailbox().role !== "readonly") {
+        try {
+          await patchMessage(id, { isRead: true });
+          message.isRead = true;
+          if (listMessage) listMessage.isRead = true;
+          if (card) card.classList.remove("is-unread");
+        } catch (_error) {
+          // Reading still succeeds if the optional read-state update does not.
+        }
       }
+      updateCardSelection();
+      if (card && listMessage) updateMessageCardAccessibility(card, listMessage, true);
       renderReader(message);
     } catch (error) {
       if (error && error.name === "AbortError") return;
@@ -789,6 +1044,7 @@
 
   function switchFolder(folder) {
     if (!folders[folder]) return;
+    if (state.section === "admin") closeAdmin();
     const fromNavigation = elements.shell.dataset.mobileView === "nav";
     state.folder = folder;
     state.query = "";
@@ -833,6 +1089,11 @@
   }
 
   function openComposer(replyMessage) {
+    const mailbox = activeMailbox();
+    if (!mailbox || mailbox.status !== "active" || mailbox.role === "readonly") {
+      showToast("Este buzón no tiene permiso de envío.", true);
+      return;
+    }
     state.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearComposer();
     state.composeRequestId = uniqueId();
@@ -956,6 +1217,8 @@
     const submissionId = state.composeRequestId || uniqueId();
     state.composeRequestId = submissionId;
     formData.set("clientRequestId", submissionId);
+    formData.set("mailboxId", activeMailbox().id);
+    formData.set("from", activeMailbox().address);
     formData.set("to", elements.to.value.trim());
     formData.set("cc", elements.cc.value.trim());
     formData.set("bcc", elements.bcc.value.trim());
@@ -1047,6 +1310,7 @@
       return;
     }
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!state.session || state.section !== "mail") return;
     const target = event.target;
     const editing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
     if (elements.dialog.open || editing) return;
@@ -1073,26 +1337,756 @@
     cards[next].focus();
   }
 
+  function setFormBusy(form, busy) {
+    form.setAttribute("aria-busy", String(busy));
+    form.querySelectorAll("button, input, select").forEach((control) => {
+      control.disabled = busy;
+    });
+  }
+
+  async function configureTurnstile() {
+    try {
+      const config = await apiFetch("/api/auth/config");
+      const turnstile = config && config.turnstile;
+      if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
+      elements.turnstileContainer.hidden = false;
+      elements.turnstileContainer.className = "cf-turnstile";
+      elements.turnstileContainer.dataset.sitekey = turnstile.siteKey;
+      elements.turnstileContainer.dataset.action = "login";
+      if (!document.querySelector("script[data-turnstile-script]")) {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+        script.async = true;
+        script.defer = true;
+        script.dataset.turnstileScript = "true";
+        document.head.append(script);
+      }
+    } catch (_error) {
+      // The login endpoint remains the authority if optional challenge config cannot load.
+    }
+  }
+
   async function loadSession() {
     try {
-      const session = await apiFetch("/api/session");
+      const session = await apiFetch("/api/auth/session");
       state.session = session || {};
-      const email = String(state.session.email || state.session.mailbox || "");
-      elements.accountEmail.textContent = email || "Sesión autenticada";
-      elements.accountName.textContent = "En línea";
+      state.csrfToken = session && session.csrfToken ? String(session.csrfToken) : null;
+      if (!state.csrfToken || !state.session.user) throw new Error("Invalid session payload");
+      if (state.session.user.mustChangePassword) {
+        showRequiredPassword();
+        return;
+      }
+      showMailView();
+      renderMailboxSelector();
+      elements.accountName.textContent = state.session.user.displayName || state.session.user.login;
+      elements.accountEmail.textContent = state.session.user.email;
+      elements.adminButton.hidden = state.session.user.globalRole !== "admin";
       elements.presence.classList.add("is-online");
-      document.title = email ? `Relead Mail · ${email}` : "Relead Mail";
+      document.title = `Relead Mail · ${state.session.user.displayName || state.session.user.login}`;
+      state.messages = [];
+      state.selectedId = null;
+      state.selectedMessage = null;
+      state.counts = { inbox: null, sent: null, trash: null };
+      renderCounts();
+      showReaderPlaceholder();
       await loadMessages();
       refreshCounts();
     } catch (error) {
-      elements.accountName.textContent = "Sin sesión";
-      elements.accountEmail.textContent = "Cloudflare Access";
-      renderState("No pudimos iniciar la sesión", friendlyError(error, "Recarga la página para volver a intentarlo."), true);
+      if (error instanceof ApiError && error.status !== 401) {
+        showLogin("No pudimos verificar la sesión. Inténtalo de nuevo.");
+      } else {
+        showLogin("");
+      }
+    }
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+    setAuthMessage("");
+    setFormBusy(elements.loginForm, true);
+    try {
+      const challenge = elements.turnstileContainer.querySelector("[name='cf-turnstile-response']");
+      const result = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          identifier: elements.loginIdentifier.value.trim(),
+          password: elements.loginPassword.value,
+          turnstileToken: challenge ? challenge.value : ""
+        })
+      });
+      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
+      elements.loginPassword.value = "";
+      await loadSession();
+    } catch (error) {
+      setAuthMessage(error instanceof ApiError && error.status === 401
+        ? "Credenciales inválidas o cuenta temporalmente bloqueada"
+        : friendlyError(error, "No pudimos iniciar sesión."));
+      if (window.turnstile && typeof window.turnstile.reset === "function") window.turnstile.reset();
+    } finally {
+      setFormBusy(elements.loginForm, false);
+    }
+  }
+
+  async function submitSetup(event) {
+    event.preventDefault();
+    setAuthMessage("");
+    if (elements.setupPassword.value !== elements.setupPasswordConfirm.value) {
+      setAuthMessage("Las contraseñas no coinciden.");
+      elements.setupPasswordConfirm.focus();
+      return;
+    }
+    setFormBusy(elements.setupForm, true);
+    try {
+      const result = await apiFetch("/api/auth/setup", {
+        method: "POST",
+        body: JSON.stringify({
+          token: state.setupToken,
+          password: elements.setupPassword.value,
+          displayName: elements.setupDisplayName.value.trim()
+        })
+      });
+      state.setupToken = null;
+      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
+      elements.setupForm.reset();
+      await loadSession();
+      showToast("Cuenta configurada correctamente.");
+    } catch (error) {
+      setAuthMessage(friendlyError(error, "El enlace no es válido o ya venció."));
+    } finally {
+      setFormBusy(elements.setupForm, false);
+    }
+  }
+
+  async function submitRecovery(event) {
+    event.preventDefault();
+    setAuthMessage("");
+    setFormBusy(elements.recoveryForm, true);
+    try {
+      const result = await apiFetch("/api/auth/recovery-code", {
+        method: "POST",
+        body: JSON.stringify({
+          identifier: elements.recoveryIdentifier.value.trim(),
+          code: elements.recoveryCode.value.trim()
+        })
+      });
+      const path = String(result && result.setupPath || "");
+      const token = new URLSearchParams(path.split("?", 2)[1] || "").get("token");
+      if (!token) throw new Error("Missing setup token");
+      elements.recoveryForm.reset();
+      showSetup(token);
+    } catch (error) {
+      setAuthMessage(error instanceof ApiError && error.status === 401
+        ? "Credenciales inválidas o cuenta temporalmente bloqueada"
+        : friendlyError(error, "No pudimos validar el código."));
+    } finally {
+      setFormBusy(elements.recoveryForm, false);
+    }
+  }
+
+  async function submitRequiredPassword(event) {
+    event.preventDefault();
+    setAuthMessage("");
+    if (elements.requiredNewPassword.value !== elements.requiredNewPasswordConfirm.value) {
+      setAuthMessage("Las contraseñas no coinciden.");
+      return;
+    }
+    setFormBusy(elements.requiredPasswordForm, true);
+    try {
+      const result = await apiFetch("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          currentPassword: elements.requiredCurrentPassword.value,
+          newPassword: elements.requiredNewPassword.value
+        })
+      });
+      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
+      elements.requiredPasswordForm.reset();
+      await loadSession();
+      showToast("Contraseña actualizada.");
+    } catch (error) {
+      setAuthMessage(friendlyError(error, "No pudimos actualizar la contraseña."));
+    } finally {
+      setFormBusy(elements.requiredPasswordForm, false);
+    }
+  }
+
+  async function logout(allSessions) {
+    if (allSessions && !window.confirm("¿Cerrar todas las sesiones de esta cuenta?")) return;
+    try {
+      await apiFetch(allSessions ? "/api/auth/logout-all" : "/api/auth/logout", {
+        method: "POST",
+        body: "{}"
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) {
+        showToast(friendlyError(error, "No pudimos cerrar la sesión."), true);
+        return;
+      }
+    }
+    showLogin(allSessions ? "Se cerraron todas las sesiones." : "Sesión cerrada.");
+  }
+
+  function openPasswordDialog() {
+    elements.passwordForm.reset();
+    elements.passwordError.hidden = true;
+    elements.passwordDialog.showModal();
+    requestAnimationFrame(() => elements.passwordCurrent.focus());
+  }
+
+  async function submitPasswordDialog(event) {
+    event.preventDefault();
+    elements.passwordError.hidden = true;
+    if (elements.passwordNew.value !== elements.passwordConfirm.value) {
+      elements.passwordError.textContent = "Las contraseñas no coinciden.";
+      elements.passwordError.hidden = false;
+      return;
+    }
+    setFormBusy(elements.passwordForm, true);
+    try {
+      const result = await apiFetch("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          currentPassword: elements.passwordCurrent.value,
+          newPassword: elements.passwordNew.value
+        })
+      });
+      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
+      elements.passwordDialog.close();
+      showToast("Contraseña actualizada; las demás sesiones fueron revocadas.");
+      await loadSession();
+    } catch (error) {
+      elements.passwordError.textContent = friendlyError(error, "No pudimos cambiar la contraseña.");
+      elements.passwordError.hidden = false;
+    } finally {
+      setFormBusy(elements.passwordForm, false);
+    }
+  }
+
+  function setupTokenFromLocation() {
+    if (!location.hash.startsWith("#/setup?")) return null;
+    const token = new URLSearchParams(location.hash.slice(location.hash.indexOf("?") + 1)).get("token");
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+  }
+
+  async function bootstrap() {
+    updateConnectionStatus();
+    await configureTurnstile();
+    const token = setupTokenFromLocation();
+    if (token) {
+      showSetup(token);
+      return;
+    }
+    await loadSession();
+  }
+
+  function setAdminTab(tab) {
+    state.adminTab = tab;
+    state.adminSelectedId = null;
+    document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+      const active = button.dataset.adminTab === tab;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    elements.adminSearch.value = "";
+    elements.adminSearch.hidden = tab === "audit";
+    elements.adminSearch.placeholder = tab === "users" ? "Buscar usuarios" : "Buscar buzones";
+    elements.adminCreate.hidden = tab === "audit";
+    elements.adminCombinedCreate.hidden = tab === "audit";
+    elements.adminCreate.textContent = tab === "users" ? "Crear usuario" : "Crear buzón";
+    renderAdminPlaceholder();
+    loadAdminRecords();
+  }
+
+  function showAdmin() {
+    if (!state.session || state.session.user.globalRole !== "admin") return;
+    elements.messageColumn.hidden = true;
+    elements.reader.hidden = true;
+    elements.adminView.hidden = false;
+    setMobileView("list");
+    elements.adminView.dataset.mobileView = "list";
+    elements.skipLink.href = "#admin-title";
+    state.section = "admin";
+    setAdminTab(state.adminTab || "users");
+    requestAnimationFrame(() => elements.adminTitle.focus());
+  }
+
+  function closeAdmin() {
+    elements.adminView.hidden = true;
+    elements.messageColumn.hidden = false;
+    elements.reader.hidden = false;
+    elements.skipLink.href = "#message-reader";
+    state.section = "mail";
+    setMobileView("list");
+    requestAnimationFrame(() => elements.folderTitle.focus());
+  }
+
+  function statusPill(status) {
+    const normalized = ["active", "pending", "failed", "disabled"].includes(status) ? status : "disabled";
+    return createElement("span", `status-pill is-${normalized}`, mailboxStatusLabel(normalized));
+  }
+
+  function renderAdminPlaceholder() {
+    const section = createElement("div", "admin-placeholder");
+    const symbol = createElement("div", "placeholder-symbol");
+    symbol.append(createIcon("mail"));
+    append(section, symbol, createElement("h2", null, "Selecciona un recurso"),
+      createElement("p", null, "Consulta estado, permisos y acciones auditadas."));
+    elements.adminDetail.replaceChildren(section);
+  }
+
+  function adminRecordTitle(record) {
+    if (state.adminTab === "users") return record.display_name || record.login;
+    if (state.adminTab === "mailboxes") return record.address;
+    return record.action;
+  }
+
+  function renderAdminRecords() {
+    elements.adminList.replaceChildren();
+    elements.adminListStatus.textContent = `${state.adminRecords.length} ${state.adminRecords.length === 1 ? "registro" : "registros"}`;
+    if (!state.adminRecords.length) {
+      const empty = createElement("div", "empty-state");
+      append(empty, createElement("h2", null, "Sin resultados"), createElement("p", null, "No hay registros para mostrar."));
+      elements.adminList.append(empty);
+      return;
+    }
+    for (const record of state.adminRecords) {
+      const button = createElement("button", `admin-record${record.id === state.adminSelectedId ? " is-selected" : ""}`);
+      button.type = "button";
+      const primary = createElement("span", "admin-record-primary");
+      primary.append(createElement("strong", null, adminRecordTitle(record)));
+      if (state.adminTab !== "audit") primary.append(statusPill(record.status || record.routing_status));
+      const meta = createElement("span", "admin-record-meta");
+      if (state.adminTab === "users") {
+        append(meta, createElement("span", null, record.email), createElement("span", null, record.global_role));
+      } else if (state.adminTab === "mailboxes") {
+        append(meta, createElement("span", null, `${record.member_count || 0} miembros`), createElement("span", null, `${record.message_count || 0} mensajes`));
+      } else {
+        append(meta, createElement("span", null, record.actor_login || "Sistema"), createElement("time", null, formatShortDate(record.created_at)));
+      }
+      append(button, primary, meta);
+      button.addEventListener("click", () => selectAdminRecord(record.id));
+      elements.adminList.append(button);
+    }
+  }
+
+  async function loadAdminRecords() {
+    elements.adminListStatus.textContent = "Cargando…";
+    elements.adminList.setAttribute("aria-busy", "true");
+    try {
+      const query = elements.adminSearch.value.trim();
+      const path = state.adminTab === "users"
+        ? `/api/admin/users?q=${encodeURIComponent(query)}`
+        : state.adminTab === "mailboxes"
+          ? `/api/admin/mailboxes?q=${encodeURIComponent(query)}`
+          : "/api/admin/audit?limit=100";
+      const payload = await apiFetch(path);
+      state.adminRecords = state.adminTab === "users"
+        ? payload.users || []
+        : state.adminTab === "mailboxes" ? payload.mailboxes || [] : payload.audit || [];
+      renderAdminRecords();
+    } catch (error) {
+      elements.adminList.replaceChildren();
+      elements.adminListStatus.textContent = friendlyError(error, "No pudimos cargar la administración.");
+    } finally {
+      elements.adminList.setAttribute("aria-busy", "false");
+    }
+  }
+
+  function detailStat(label, value) {
+    const card = createElement("div", "admin-stat");
+    append(card, createElement("span", null, label), createElement("strong", null, value));
+    return card;
+  }
+
+  function detailButton(label, action, danger) {
+    const button = createElement("button", danger ? "secondary-button danger-text" : "secondary-button", label);
+    button.type = "button";
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  async function adminMutation(path, method, body, confirmation) {
+    if (confirmation && !window.confirm(confirmation)) return null;
+    const result = await apiFetch(path, {
+      method,
+      body: JSON.stringify(body || {})
+    });
+    await loadAdminRecords();
+    return result;
+  }
+
+  function showSensitive(title, value, help) {
+    elements.sensitiveTitle.textContent = title;
+    elements.sensitiveHelp.textContent = help || "Cópialo y entrégalo por un canal seguro.";
+    elements.sensitiveValue.textContent = String(value || "");
+    elements.sensitiveDialog.showModal();
+    requestAnimationFrame(() => elements.sensitiveCopy.focus());
+  }
+
+  function renderUserDetail(record) {
+    const detail = createElement("article", "admin-detail");
+    const mobileBack = createElement("button", "text-button mobile-only", "← Usuarios");
+    mobileBack.type = "button";
+    mobileBack.addEventListener("click", () => { elements.adminView.dataset.mobileView = "list"; });
+    const heading = createElement("header", "admin-detail-heading");
+    const copy = createElement("div");
+    const title = createElement("h2", null, record.display_name || record.login);
+    title.tabIndex = -1;
+    append(copy, title, createElement("p", null, `${record.login} · ${record.email}`));
+    append(heading, copy, statusPill(record.status));
+    const facts = createElement("section", "admin-detail-section");
+    const grid = createElement("div", "admin-detail-grid");
+    append(grid,
+      detailStat("Rol global", record.global_role),
+      detailStat("Buzones", record.mailbox_count || 0),
+      detailStat("Sesiones activas", record.active_sessions || 0),
+      detailStat("Último acceso", record.last_login_at ? formatFullDate(record.last_login_at) : "Nunca")
+    );
+    append(facts, createElement("h3", null, "Estado"), grid);
+
+    const permissions = createElement("section", "admin-detail-section");
+    const roleLabel = createElement("label", "auth-field");
+    roleLabel.append(createElement("span", null, "Rol global"));
+    const roleSelect = document.createElement("select");
+    for (const role of ["user", "admin"]) {
+      const option = new Option(role === "admin" ? "Administrador" : "Usuario", role);
+      option.selected = role === record.global_role;
+      roleSelect.append(option);
+    }
+    roleLabel.append(roleSelect);
+    const saveRole = detailButton("Guardar rol", async () => {
+      try {
+        await adminMutation(`/api/admin/users/${record.id}`, "PATCH", { globalRole: roleSelect.value });
+        showToast("Rol actualizado.");
+      } catch (error) { showToast(friendlyError(error, "No pudimos cambiar el rol."), true); }
+    });
+    append(permissions, createElement("h3", null, "Permisos globales"), roleLabel, saveRole);
+
+    const actions = createElement("section", "admin-detail-section");
+    const row = createElement("div", "admin-action-row");
+    row.append(
+      detailButton("Nuevo enlace de configuración", async () => {
+        try {
+          const result = await adminMutation(`/api/admin/users/${record.id}/setup-link`, "POST", {});
+          if (result) showSensitive("Enlace de configuración", result.setupLink, `Vence: ${formatFullDate(result.setupExpiresAt)}`);
+        } catch (error) { showToast(friendlyError(error, "No pudimos generar el enlace."), true); }
+      }),
+      detailButton("Nuevos códigos de recuperación", async () => {
+        try {
+          const result = await adminMutation(`/api/admin/users/${record.id}/recovery-codes`, "POST", {}, "¿Invalidar los códigos anteriores y generar nuevos?");
+          if (result) showSensitive("Códigos de recuperación", (result.codes || []).join("\n"), "Cada código funciona una sola vez. Entrégalos por un canal seguro.");
+        } catch (error) { showToast(friendlyError(error, "No pudimos generar los códigos."), true); }
+      }),
+      detailButton("Revocar sesiones", async () => {
+        try {
+          const result = await adminMutation(`/api/admin/users/${record.id}/sessions/revoke`, "POST", {}, "¿Revocar todas las sesiones de este usuario?");
+          if (result) showToast(`${result.revoked || 0} sesiones revocadas.`);
+        } catch (error) { showToast(friendlyError(error, "No pudimos revocar las sesiones."), true); }
+      }),
+      detailButton(record.status === "disabled" ? "Reactivar usuario" : "Desactivar usuario", async () => {
+        const next = record.status === "disabled" ? "active" : "disabled";
+        try {
+          const result = await adminMutation(`/api/admin/users/${record.id}`, "PATCH", { status: next },
+            next === "disabled" ? `¿Desactivar a ${record.login} y revocar sus sesiones?` : null);
+          if (result) showToast(next === "disabled" ? "Usuario desactivado." : "Usuario reactivado.");
+        } catch (error) { showToast(friendlyError(error, "No pudimos cambiar el estado."), true); }
+      }, record.status !== "disabled")
+    );
+    append(actions, createElement("h3", null, "Acciones sensibles"), row);
+    append(detail, mobileBack, heading, facts, permissions, actions);
+    elements.adminDetail.replaceChildren(detail);
+    requestAnimationFrame(() => title.focus());
+  }
+
+  async function renderMailboxDetail(record) {
+    const detail = createElement("article", "admin-detail");
+    const mobileBack = createElement("button", "text-button mobile-only", "← Buzones");
+    mobileBack.type = "button";
+    mobileBack.addEventListener("click", () => { elements.adminView.dataset.mobileView = "list"; });
+    const heading = createElement("header", "admin-detail-heading");
+    const copy = createElement("div");
+    const title = createElement("h2", null, record.address);
+    title.tabIndex = -1;
+    append(copy, title, createElement("p", null, `${record.routing_mode || "catch_all"} · ${record.routing_status || "pending"}`));
+    append(heading, copy, statusPill(record.status));
+
+    const metrics = createElement("section", "admin-detail-section");
+    const grid = createElement("div", "admin-detail-grid");
+    append(grid,
+      detailStat("Miembros", record.member_count || 0),
+      detailStat("Mensajes", record.message_count || 0),
+      detailStat("Espacio aproximado", formatBytes(record.approximate_bytes || 0)),
+      detailStat("Intentos de routing", record.attempt_count || 0)
+    );
+    append(metrics, createElement("h3", null, "Uso y aprovisionamiento"), grid);
+    if (record.last_error) {
+      const error = createElement("p", "form-error", record.last_error);
+      error.hidden = false;
+      metrics.append(error);
+    }
+
+    const membershipSection = createElement("section", "admin-detail-section");
+    membershipSection.append(createElement("h3", null, "Asignar o cambiar membresía"));
+    const membershipForm = createElement("form", "membership-form");
+    const userSelect = document.createElement("select");
+    userSelect.setAttribute("aria-label", "Usuario");
+    const roleSelect = document.createElement("select");
+    roleSelect.setAttribute("aria-label", "Rol del buzón");
+    for (const role of ["owner", "member", "readonly"]) {
+      roleSelect.append(new Option(mailboxRoleLabel(role), role));
+    }
+    const assign = createElement("button", "secondary-button", "Asignar");
+    assign.type = "submit";
+    membershipForm.append(userSelect, roleSelect, assign);
+    membershipSection.append(membershipForm);
+    try {
+      const users = await apiFetch("/api/admin/users");
+      for (const user of users.users || []) {
+        if (user.status === "disabled") continue;
+        userSelect.append(new Option(`${user.display_name || user.login} · ${user.login}`, user.id));
+      }
+    } catch (_error) {
+      assign.disabled = true;
+    }
+    membershipForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!userSelect.value) return;
+      try {
+        await adminMutation(`/api/admin/mailboxes/${record.id}/members/${userSelect.value}`, "PUT", { role: roleSelect.value });
+        showToast("Membresía actualizada.");
+      } catch (error) { showToast(friendlyError(error, "No pudimos asignar la membresía."), true); }
+    });
+
+    const actions = createElement("section", "admin-detail-section");
+    const row = createElement("div", "admin-action-row");
+    row.append(
+      detailButton(record.plus_addressing ? "Desactivar plus addressing" : "Activar plus addressing", async () => {
+        try {
+          await adminMutation(`/api/admin/mailboxes/${record.id}`, "PATCH", { plusAddressing: !Boolean(record.plus_addressing) });
+          showToast("Configuración de alias actualizada.");
+        } catch (error) { showToast(friendlyError(error, "No pudimos actualizar el buzón."), true); }
+      }),
+      detailButton(record.status === "disabled" ? "Activar buzón" : "Desactivar buzón", async () => {
+        const next = record.status === "disabled" ? "active" : "disabled";
+        try {
+          await adminMutation(`/api/admin/mailboxes/${record.id}`, "PATCH", { status: next },
+            next === "disabled" ? `¿Desactivar ${record.address}? Dejará de recibir y enviar inmediatamente.` : null);
+          showToast(next === "disabled" ? "Buzón desactivado." : "Aprovisionamiento iniciado.");
+        } catch (error) { showToast(friendlyError(error, "No pudimos cambiar el estado."), true); }
+      }, record.status !== "disabled")
+    );
+    if (["failed", "pending"].includes(record.routing_status)) {
+      row.append(detailButton("Reintentar aprovisionamiento", async () => {
+        try {
+          const result = await adminMutation(`/api/admin/mailboxes/${record.id}/provisioning/retry`, "POST", {});
+          showToast(result && result.provisioning.status === "active" ? "Buzón aprovisionado." : "El aprovisionamiento sigue con error.", result && result.provisioning.status !== "active");
+        } catch (error) { showToast(friendlyError(error, "No pudimos reintentar."), true); }
+      }));
+    }
+    append(actions, createElement("h3", null, "Configuración"), row);
+    append(detail, mobileBack, heading, metrics, membershipSection, actions);
+    elements.adminDetail.replaceChildren(detail);
+    requestAnimationFrame(() => title.focus());
+  }
+
+  function renderAuditDetail(record) {
+    const detail = createElement("article", "admin-detail");
+    const heading = createElement("header", "admin-detail-heading");
+    const copy = createElement("div");
+    const title = createElement("h2", null, record.action);
+    title.tabIndex = -1;
+    append(copy, title, createElement("p", null, formatFullDate(record.created_at)));
+    heading.append(copy);
+    const facts = createElement("section", "admin-detail-section");
+    const grid = createElement("div", "admin-detail-grid");
+    append(grid,
+      detailStat("Actor", record.actor_login || "Sistema"),
+      detailStat("Recurso", `${record.resource_type}${record.resource_id ? ` · ${record.resource_id}` : ""}`)
+    );
+    append(facts, createElement("h3", null, "Evento"), grid);
+    const metadata = createElement("pre", "sensitive-value");
+    try { metadata.textContent = JSON.stringify(JSON.parse(record.metadata_json || "{}"), null, 2); }
+    catch (_error) { metadata.textContent = "{}"; }
+    append(detail, heading, facts, metadata);
+    elements.adminDetail.replaceChildren(detail);
+    requestAnimationFrame(() => title.focus());
+  }
+
+  function selectAdminRecord(id) {
+    const record = state.adminRecords.find((item) => item.id === id);
+    if (!record) return;
+    state.adminSelectedId = id;
+    renderAdminRecords();
+    elements.adminView.dataset.mobileView = "detail";
+    if (state.adminTab === "users") renderUserDetail(record);
+    else if (state.adminTab === "mailboxes") renderMailboxDetail(record);
+    else renderAuditDetail(record);
+  }
+
+  function adminField(labelText, name, type, options) {
+    const label = createElement("label", "auth-field");
+    label.append(createElement("span", null, labelText));
+    let control;
+    if (type === "select") {
+      control = document.createElement("select");
+      for (const option of options || []) control.append(new Option(option.label, option.value));
+    } else {
+      control = document.createElement("input");
+      control.type = type || "text";
+      if (type === "email") control.autocomplete = "email";
+    }
+    control.name = name;
+    control.required = true;
+    label.append(control);
+    return label;
+  }
+
+  function openAdminDialog(mode) {
+    state.adminDialogMode = mode;
+    state.adminDialogRequestId = uniqueId();
+    elements.adminDialogContent.replaceChildren();
+    elements.adminDialogError.hidden = true;
+    const userFields = () => [
+      adminField("Usuario", "login", "text"),
+      adminField("Correo de recuperación", "email", "email"),
+      adminField("Nombre visible", "displayName", "text"),
+      adminField("Rol global", "globalRole", "select", [
+        { label: "Usuario", value: "user" }, { label: "Administrador", value: "admin" }
+      ])
+    ];
+    if (mode === "user") {
+      elements.adminDialogTitle.textContent = "Crear usuario";
+      elements.adminDialogContent.append(...userFields());
+    } else if (mode === "mailbox") {
+      elements.adminDialogTitle.textContent = "Crear buzón";
+      elements.adminDialogContent.append(
+        adminField("Dirección antes de @relead.com.mx", "localPart", "text"),
+        adminField("Plus addressing", "plusAddressing", "select", [
+          { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
+        ])
+      );
+    } else {
+      elements.adminDialogTitle.textContent = "Crear usuario y buzón";
+      elements.adminDialogContent.append(
+        ...userFields(),
+        adminField("Dirección antes de @relead.com.mx", "localPart", "text"),
+        adminField("Plus addressing", "plusAddressing", "select", [
+          { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
+        ])
+      );
+    }
+    elements.adminDialog.showModal();
+    requestAnimationFrame(() => elements.adminDialogContent.querySelector("input, select").focus());
+  }
+
+  async function submitAdminDialog(event) {
+    event.preventDefault();
+    elements.adminDialogError.hidden = true;
+    const data = Object.fromEntries(new FormData(elements.adminDialogForm));
+    if ("plusAddressing" in data) data.plusAddressing = data.plusAddressing === "true";
+    const mode = state.adminDialogMode;
+    const path = mode === "user" ? "/api/admin/users" : mode === "mailbox"
+      ? "/api/admin/mailboxes" : "/api/admin/users-with-mailbox";
+    setFormBusy(elements.adminDialogForm, true);
+    try {
+      const result = await apiFetch(path, {
+        method: "POST",
+        headers: mode === "combined" ? { "idempotency-key": state.adminDialogRequestId } : {},
+        body: JSON.stringify(data)
+      });
+      elements.adminDialog.close();
+      await loadAdminRecords();
+      if (result.setupLink) {
+        showSensitive("Enlace de configuración", result.setupLink,
+          result.setupExpiresAt ? `Vence: ${formatFullDate(result.setupExpiresAt)}` : "Entrégalo por un canal seguro.");
+      }
+      if (result.provisioning && result.provisioning.status === "failed") {
+        showToast("Los registros se crearon, pero el aprovisionamiento falló. Puedes reintentarlo.", true);
+      } else {
+        showToast(mode === "user" ? "Usuario creado." : mode === "mailbox" ? "Buzón creado." : "Usuario y buzón creados.");
+      }
+    } catch (error) {
+      elements.adminDialogError.textContent = friendlyError(error, "No pudimos crear el recurso.");
+      elements.adminDialogError.hidden = false;
+    } finally {
+      setFormBusy(elements.adminDialogForm, false);
     }
   }
 
   document.querySelectorAll("[data-folder]").forEach((button) => {
     button.addEventListener("click", () => switchFolder(button.dataset.folder));
+  });
+  elements.loginForm.addEventListener("submit", submitLogin);
+  elements.setupForm.addEventListener("submit", submitSetup);
+  elements.recoveryForm.addEventListener("submit", submitRecovery);
+  elements.requiredPasswordForm.addEventListener("submit", submitRequiredPassword);
+  elements.showRecovery.addEventListener("click", () => {
+    setAuthMessage("");
+    setAuthPanel("recovery", "Recuperar acceso", "Usa uno de los códigos entregados previamente por un administrador.");
+  });
+  elements.authBackLogin.addEventListener("click", () => showLogin(""));
+  elements.setupBackLogin.addEventListener("click", () => {
+    state.setupToken = null;
+    showLogin("");
+  });
+  elements.requiredLogout.addEventListener("click", () => logout(false));
+  elements.mailboxSelect.addEventListener("change", () => {
+    state.activeMailboxId = elements.mailboxSelect.value || null;
+    if (state.activeMailboxId) sessionStorage.setItem("relead.activeMailboxId", state.activeMailboxId);
+    state.messages = [];
+    state.selectedId = null;
+    state.selectedMessage = null;
+    state.counts = { inbox: null, sent: null, trash: null };
+    renderCounts();
+    updateMailboxUi();
+    showReaderPlaceholder();
+    loadMessages();
+    refreshCounts();
+  });
+  elements.adminButton.addEventListener("click", showAdmin);
+  elements.adminBack.addEventListener("click", closeAdmin);
+  elements.changePasswordButton.addEventListener("click", openPasswordDialog);
+  elements.logoutButton.addEventListener("click", () => logout(false));
+  elements.logoutAllButton.addEventListener("click", () => logout(true));
+  elements.passwordForm.addEventListener("submit", submitPasswordDialog);
+  elements.passwordDialogClose.addEventListener("click", () => elements.passwordDialog.close());
+  elements.passwordCancel.addEventListener("click", () => elements.passwordDialog.close());
+  elements.passwordDialog.addEventListener("close", () => {
+    elements.passwordForm.reset();
+    elements.passwordError.hidden = true;
+  });
+  document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+    button.addEventListener("click", () => setAdminTab(button.dataset.adminTab));
+  });
+  elements.adminSearch.addEventListener("input", () => {
+    window.clearTimeout(state.adminSearchTimer);
+    state.adminSearchTimer = window.setTimeout(loadAdminRecords, 300);
+  });
+  elements.adminCreate.addEventListener("click", () => openAdminDialog(state.adminTab === "mailboxes" ? "mailbox" : "user"));
+  elements.adminCombinedCreate.addEventListener("click", () => openAdminDialog("combined"));
+  elements.adminDialogForm.addEventListener("submit", submitAdminDialog);
+  elements.adminDialogClose.addEventListener("click", () => elements.adminDialog.close());
+  elements.adminDialogCancel.addEventListener("click", () => elements.adminDialog.close());
+  elements.adminDialog.addEventListener("close", () => {
+    elements.adminDialogForm.reset();
+    elements.adminDialogContent.replaceChildren();
+    elements.adminDialogError.hidden = true;
+    state.adminDialogMode = null;
+  });
+  const closeSensitive = () => {
+    elements.sensitiveDialog.close();
+    elements.sensitiveValue.textContent = "";
+  };
+  elements.sensitiveClose.addEventListener("click", closeSensitive);
+  elements.sensitiveDone.addEventListener("click", closeSensitive);
+  elements.sensitiveCopy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(elements.sensitiveValue.textContent || "");
+      showToast("Copiado al portapapeles.");
+    } catch (_error) {
+      showToast("No pudimos copiarlo automáticamente; selecciónalo de forma manual.", true);
+    }
   });
   elements.composeButton.addEventListener("click", () => openComposer());
   elements.placeholderCompose.addEventListener("click", () => openComposer());
@@ -1156,6 +2150,10 @@
     if (state.session) loadMessages();
   });
   window.addEventListener("offline", updateConnectionStatus);
+  window.addEventListener("hashchange", () => {
+    const token = setupTokenFromLocation();
+    if (token) showSetup(token);
+  });
   tabletQuery.addEventListener("change", () => {
     const navigationWasOpen = elements.shell.dataset.mobileView === "nav";
     if (!tabletQuery.matches && navigationWasOpen) {
@@ -1180,7 +2178,6 @@
 
   updateFolderControls();
   syncResponsivePanels();
-  updateConnectionStatus();
   renderCounts();
-  loadSession();
+  bootstrap();
 }());

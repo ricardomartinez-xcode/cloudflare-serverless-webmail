@@ -1,0 +1,10 @@
+# Copy to .dev.vars. Never commit .dev.vars or real values.
+# Generate at least 32 random bytes, for example:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+AUTH_ENCRYPTION_KEY=replace-with-a-32-byte-base64url-secret
+
+# Optional login challenge. Required only when AUTH_TURNSTILE_ENABLED=true.
+TURNSTILE_SECRET_KEY=
+
+# Required only when EMAIL_ROUTING_MODE=explicit_rules.
+CLOUDFLARE_EMAIL_ROUTING_TOKEN=

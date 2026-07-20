@@ -64,54 +64,52 @@ CREATE TRIGGER IF NOT EXISTS enforce_outbound_limits
 BEFORE INSERT ON messages
 WHEN NEW.direction = 'outbound' AND NEW.delivery_status = 'pending'
 BEGIN
-  SELECT CASE WHEN (
-    SELECT COUNT(*) FROM messages
-    WHERE mailbox = NEW.mailbox
-      AND direction = 'outbound'
-      AND delivery_status IN ('pending', 'accepted')
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')
-  ) >= 10 THEN RAISE(ABORT, 'outbound_minute_limit') END;
-
-  SELECT CASE WHEN COALESCE((
-    SELECT SUM(recipient_count) FROM messages
-    WHERE direction = 'outbound'
-      AND delivery_status IN ('pending', 'accepted')
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
-  ), 0) + NEW.recipient_count > 180
-  THEN RAISE(ABORT, 'outbound_daily_limit') END;
+  SELECT CASE
+    WHEN (
+      SELECT COUNT(*) FROM messages
+      WHERE mailbox = NEW.mailbox
+        AND direction = 'outbound'
+        AND delivery_status IN ('pending', 'accepted')
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')
+    ) >= 10 THEN RAISE(ABORT, 'outbound_minute_limit')
+    WHEN COALESCE((
+      SELECT SUM(recipient_count) FROM messages
+      WHERE direction = 'outbound'
+        AND delivery_status IN ('pending', 'accepted')
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+    ), 0) + NEW.recipient_count > 180 THEN RAISE(ABORT, 'outbound_daily_limit')
+  END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS enforce_inbound_limits
 BEFORE INSERT ON messages
 WHEN NEW.direction = 'inbound' AND NEW.delivery_status = 'received'
 BEGIN
-  SELECT CASE WHEN (
-    SELECT COUNT(*) FROM messages
-    WHERE mailbox = NEW.mailbox
-      AND direction = 'inbound'
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
-  ) >= 100 THEN RAISE(ABORT, 'inbound_mailbox_hour_limit') END;
-
-  SELECT CASE WHEN (
-    SELECT COUNT(*) FROM messages
-    WHERE envelope_sender = NEW.envelope_sender
-      AND direction = 'inbound'
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
-  ) >= 25 THEN RAISE(ABORT, 'inbound_sender_hour_limit') END;
-
-  SELECT CASE WHEN (
-    SELECT COUNT(*) FROM messages
-    WHERE direction = 'inbound'
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
-  ) >= 500 THEN RAISE(ABORT, 'inbound_domain_hour_limit') END;
-
-  SELECT CASE WHEN COALESCE((
-    SELECT SUM(raw_size) FROM messages
-    WHERE mailbox = NEW.mailbox
-      AND direction = 'inbound'
-      AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
-  ), 0) + NEW.raw_size > 268435456
-  THEN RAISE(ABORT, 'inbound_mailbox_day_bytes_limit') END;
+  SELECT CASE
+    WHEN (
+      SELECT COUNT(*) FROM messages
+      WHERE mailbox = NEW.mailbox
+        AND direction = 'inbound'
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
+    ) >= 100 THEN RAISE(ABORT, 'inbound_mailbox_hour_limit')
+    WHEN (
+      SELECT COUNT(*) FROM messages
+      WHERE envelope_sender = NEW.envelope_sender
+        AND direction = 'inbound'
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
+    ) >= 25 THEN RAISE(ABORT, 'inbound_sender_hour_limit')
+    WHEN (
+      SELECT COUNT(*) FROM messages
+      WHERE direction = 'inbound'
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')
+    ) >= 500 THEN RAISE(ABORT, 'inbound_domain_hour_limit')
+    WHEN COALESCE((
+      SELECT SUM(raw_size) FROM messages
+      WHERE mailbox = NEW.mailbox
+        AND direction = 'inbound'
+        AND received_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+    ), 0) + NEW.raw_size > 268435456 THEN RAISE(ABORT, 'inbound_mailbox_day_bytes_limit')
+  END;
 END;
 
 CREATE TABLE IF NOT EXISTS attachments (

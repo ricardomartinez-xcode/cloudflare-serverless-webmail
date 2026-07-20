@@ -511,10 +511,10 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
   }, 200, buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
 }
 
-async function consumeSetupToken(
+async function findSetupToken(
   env: Env,
   token: string
-): Promise<{ userId: string; purpose: "initial_setup" | "password_reset" } | null> {
+): Promise<{ id: string; userId: string; purpose: "initial_setup" | "password_reset" } | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const tokenHash = await sha256(token);
   const row = await env.WEBMAIL_DB.prepare(
@@ -527,18 +527,11 @@ async function consumeSetupToken(
     user_id: string;
     purpose: "initial_setup" | "password_reset";
   }>();
-  if (!row) return null;
-  const consumedBy = crypto.randomUUID();
-  const result = await env.WEBMAIL_DB.prepare(
-    `UPDATE recovery_tokens SET used_at = ?, consumed_by = ?
-     WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`
-  ).bind(isoNow(), consumedBy, row.id, isoNow()).run();
-  return result.meta.changes === 1 ? { userId: row.user_id, purpose: row.purpose } : null;
+  return row ? { id: row.id, userId: row.user_id, purpose: row.purpose } : null;
 }
 
 async function handleSetup(request: Request, env: Env): Promise<Response> {
   requireOrigin(request);
-  // Validate server-side auth configuration before consuming a one-time setup token.
   authSecret(env);
   const body = await readJsonObject<{ token?: unknown; password?: unknown; displayName?: unknown }>(request);
   const token = typeof body.token === "string" ? body.token : "";
@@ -547,13 +540,14 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
   } catch (error) {
     throw new HttpError(400, error instanceof Error ? error.message : "Invalid password", "invalid_password");
   }
-  const consumed = await consumeSetupToken(env, token);
-  if (!consumed) {
+
+  const setupToken = await findSetupToken(env, token);
+  if (!setupToken) {
     return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
   }
   const user = await env.WEBMAIL_DB.prepare(
     "SELECT * FROM users WHERE id = ? AND status != 'disabled'"
-  ).bind(consumed.userId).first<UserRow>();
+  ).bind(setupToken.userId).first<UserRow>();
   if (!user) return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
 
   const password = await hashPassword(body.password, passwordIterations(env));
@@ -561,20 +555,44 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
     ? body.displayName.trim().slice(0, 120)
     : user.display_name;
   const now = isoNow();
-  await env.WEBMAIL_DB.batch([
+  const consumedBy = crypto.randomUUID();
+  const results = await env.WEBMAIL_DB.batch([
+    env.WEBMAIL_DB.prepare(
+      `UPDATE recovery_tokens SET used_at = ?, consumed_by = ?
+       WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`
+    ).bind(now, consumedBy, setupToken.id, now),
     env.WEBMAIL_DB.prepare(
       `UPDATE users SET password_hash = ?, password_salt = ?, password_algorithm = ?,
        password_iterations = ?, display_name = ?, status = 'active', must_change_password = 0,
-       failed_login_count = 0, locked_until = NULL, updated_at = ? WHERE id = ?`
-    ).bind(password.hash, password.salt, password.algorithm, password.iterations, displayName, now, user.id),
+       failed_login_count = 0, locked_until = NULL, updated_at = ?
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM recovery_tokens WHERE id = ? AND consumed_by = ? AND used_at = ?
+       )`
+    ).bind(
+      password.hash, password.salt, password.algorithm, password.iterations,
+      displayName, now, user.id, setupToken.id, consumedBy, now
+    ),
     env.WEBMAIL_DB.prepare(
       "UPDATE sessions SET revoked_at = ?, revocation_reason = 'setup_completed' WHERE user_id = ? AND revoked_at IS NULL"
     ).bind(now, user.id)
   ]);
-  const session = await createSession(request, env, user.id);
-  await writeAudit(env, user.id, `auth.${consumed.purpose}_completed`, "user", user.id, {}, session.ipHash);
-  return jsonWithCookie({ ok: true, csrfToken: session.csrfToken }, 200,
-    buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
+  if (results[0]?.meta.changes !== 1 || results[1]?.meta.changes !== 1) {
+    return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
+  }
+
+  try {
+    const session = await createSession(request, env, user.id);
+    await writeAudit(env, user.id, `auth.${setupToken.purpose}_completed`, "user", user.id, {}, session.ipHash);
+    return jsonWithCookie({ ok: true, csrfToken: session.csrfToken }, 200,
+      buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
+  } catch (error) {
+    console.error("setup_session_creation_failed", error);
+    return json({
+      ok: true,
+      sessionCreated: false,
+      message: "La contraseña fue configurada. Inicia sesión para continuar."
+    }, 200);
+  }
 }
 
 async function handleRecoveryCode(request: Request, env: Env): Promise<Response> {

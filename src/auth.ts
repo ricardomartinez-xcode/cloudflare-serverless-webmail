@@ -538,6 +538,8 @@ async function consumeSetupToken(
 
 async function handleSetup(request: Request, env: Env): Promise<Response> {
   requireOrigin(request);
+  // Validate server-side auth configuration before consuming a one-time setup token.
+  authSecret(env);
   const body = await readJsonObject<{ token?: unknown; password?: unknown; displayName?: unknown }>(request);
   const token = typeof body.token === "string" ? body.token : "";
   try {

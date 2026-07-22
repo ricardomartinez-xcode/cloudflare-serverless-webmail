@@ -550,21 +550,13 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
   ).bind(setupToken.userId).first<UserRow>();
   if (!user) return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
 
-  let password;
-  try {
-    password = await hashPassword(body.password, passwordIterations(env));
-  } catch (error) {
-    console.error("setup_password_hash_failed", error);
-    return json({ error: "No fue posible procesar la contraseña", code: "setup_password_hash_failed" }, 500);
-  }
+  const password = await hashPassword(body.password, passwordIterations(env));
   const displayName = typeof body.displayName === "string"
     ? body.displayName.trim().slice(0, 120)
     : user.display_name;
   const now = isoNow();
   const consumedBy = crypto.randomUUID();
-  let results;
-  try {
-    results = await env.WEBMAIL_DB.batch([
+  const results = await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare(
       `UPDATE recovery_tokens SET used_at = ?, consumed_by = ?
        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`
@@ -583,11 +575,7 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
     env.WEBMAIL_DB.prepare(
       "UPDATE sessions SET revoked_at = ?, revocation_reason = 'setup_completed' WHERE user_id = ? AND revoked_at IS NULL"
     ).bind(now, user.id)
-    ]);
-  } catch (error) {
-    console.error("setup_database_batch_failed", error);
-    return json({ error: "No fue posible guardar la configuración", code: "setup_database_batch_failed" }, 500);
-  }
+  ]);
   if (results[0]?.meta.changes !== 1 || results[1]?.meta.changes !== 1) {
     return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
   }

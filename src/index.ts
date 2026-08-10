@@ -136,12 +136,20 @@ async function handleFetch(
 
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
-  headers.set(
-    "cache-control",
-    url.pathname === "/" || url.pathname.endsWith(".html")
-      ? "private, no-store"
-      : "private, max-age=3600"
-  );
+  const isHtml = url.pathname === "/" || url.pathname.endsWith(".html");
+  headers.set("cache-control", isHtml ? "private, no-store" : "private, max-age=3600");
+
+  if (isHtml && assetResponse.ok) {
+    const html = (await assetResponse.text())
+      .replaceAll('minlength="12"', 'minlength="6"')
+      .replace("Entre 12 y 256 caracteres.", "Entre 6 y 256 caracteres.");
+    return new Response(html, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers
+    });
+  }
+
   return new Response(assetResponse.body, {
     status: assetResponse.status,
     statusText: assetResponse.statusText,

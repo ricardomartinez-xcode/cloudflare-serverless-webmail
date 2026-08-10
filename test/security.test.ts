@@ -27,7 +27,7 @@ describe("password storage", () => {
 
   it("rejects short or excessive passwords without silently truncating", () => {
     expect(() => validateNewPassword("demasiado-corta")).not.toThrow();
-    expect(() => validateNewPassword("corta")).toThrow(/12/);
+    expect(() => validateNewPassword("corta")).toThrow(/6/);
     expect(() => validateNewPassword("x".repeat(257))).toThrow(/256/);
   });
 

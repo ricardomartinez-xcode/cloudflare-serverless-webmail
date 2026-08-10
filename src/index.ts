@@ -73,7 +73,7 @@ async function handleFetch(
         enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
         siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
       },
-      password: { minLength: 12, maxLength: 256 }
+      password: { minLength: 6, maxLength: 256 }
     });
   }
 

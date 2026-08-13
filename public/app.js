@@ -881,8 +881,8 @@
       frame.hidden = false;
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
-      frame.setAttribute("sandbox", "");
-      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; media-src 'none'; form-action 'none'; base-uri 'none'"><meta name="referrer" content="no-referrer"><style>html{color:#111827;background:#fff;font:14px/1.55 system-ui,sans-serif}body{margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#9a3412}pre{white-space:pre-wrap}</style>${message.html}`;
+      frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:; media-src https:; form-action 'none'; base-uri 'none'; script-src 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{color:#111827;background:#fff;font:14px/1.55 system-ui,sans-serif}body{margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#9a3412}pre{white-space:pre-wrap}</style>${message.html}`;
       htmlToggle.addEventListener("click", () => {
         frame.hidden = !frame.hidden;
         pre.hidden = !frame.hidden;

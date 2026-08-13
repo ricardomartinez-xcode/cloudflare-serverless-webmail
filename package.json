@@ -12,7 +12,7 @@
     "deploy:dry-run": "wrangler deploy --dry-run",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
-    "check:ui": "node --check public/app.js",
+    "check:ui": "node --check public/app.js && node scripts/check-email-reader.mjs",
     "test": "vitest run",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check": "npm run types && npm run typecheck && npm run check:ui && npm run test && npm run check:secrets",

@@ -873,11 +873,12 @@
     const pre = createElement("pre", null, message.text || "Este mensaje no tiene contenido de texto.");
     body.append(pre);
     if (message.hasHtml && message.html) {
-      const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión HTML segura");
+      pre.hidden = true;
+      const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión de texto");
       htmlToggle.type = "button";
       const frame = createElement("iframe", "message-html-frame");
       frame.title = "Versión HTML aislada del mensaje";
-      frame.hidden = true;
+      frame.hidden = false;
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
       frame.setAttribute("sandbox", "");

@@ -1,5 +1,5 @@
 import type { MailboxRole, MailboxStatus, Principal } from "./types";
-import { canonicalMailbox, HttpError, isDomainAddress, normalizeAddress } from "./utils";
+import { canonicalMailbox, HttpError, isValidAddress, normalizeAddress } from "./utils";
 
 export interface AuthorizedMailbox {
   id: string;
@@ -51,12 +51,14 @@ export async function requireMailboxRole(
     role: MailboxRole;
     provisioning_status: AuthorizedMailbox["provisioningStatus"] | null;
   }>();
+
   if (!mailbox || !allowedRoles.includes(mailbox.role)) {
     throw new HttpError(403, "Forbidden", "mailbox_forbidden");
   }
   if (mailbox.status !== "active" || mailbox.provisioning_status !== "active") {
     throw new HttpError(409, "Mailbox is not active", "mailbox_unavailable");
   }
+
   return {
     id: mailbox.id,
     address: mailbox.address,
@@ -68,48 +70,78 @@ export async function requireMailboxRole(
   };
 }
 
+type RecipientRow = {
+  id: string;
+  address: string;
+  plus_addressing: number;
+};
+
+async function lookupActiveRecipient(
+  env: Env,
+  address: string,
+  requirePlus: boolean
+): Promise<RecipientRow | null> {
+  const exact = await env.WEBMAIL_DB.prepare(
+    `SELECT m.id, m.address, m.plus_addressing
+     FROM mailboxes m
+     JOIN mailbox_provisioning p
+       ON p.mailbox_id = m.id AND p.provider = 'cloudflare_email_routing'
+     WHERE m.address = ? COLLATE NOCASE
+       AND m.status = 'active' AND m.deleted_at IS NULL
+       AND p.mode = ? AND p.status = 'active'
+       ${requirePlus ? "AND m.plus_addressing = 1" : ""}
+     LIMIT 1`
+  ).bind(address, routingMode(env)).first<RecipientRow>();
+
+  if (exact) return exact;
+
+  return env.WEBMAIL_DB.prepare(
+    `SELECT m.id, m.address, m.plus_addressing
+     FROM mailbox_aliases a
+     JOIN mailboxes m ON m.id = a.mailbox_id
+     JOIN mailbox_provisioning p
+       ON p.mailbox_id = m.id AND p.provider = 'cloudflare_email_routing'
+     WHERE a.address = ? COLLATE NOCASE
+       AND m.status = 'active' AND m.deleted_at IS NULL
+       AND p.mode = ? AND p.status = 'active'
+       ${requirePlus ? "AND m.plus_addressing = 1" : ""}
+     LIMIT 1`
+  ).bind(address, routingMode(env)).first<RecipientRow>();
+}
+
 export async function resolveActiveRecipient(
   env: Env,
   recipientValue: string
 ): Promise<ActiveRecipientMailbox | null> {
   const recipient = normalizeAddress(recipientValue);
-  if (!isDomainAddress(recipient, env.MAIL_DOMAIN)) return null;
-  const mode = routingMode(env);
-  const lookup = async (address: string, requirePlus: boolean) => {
-    return env.WEBMAIL_DB.prepare(
-      `SELECT m.id, m.address, m.plus_addressing
-       FROM mailboxes m
-       JOIN mailbox_provisioning p
-         ON p.mailbox_id = m.id AND p.provider = 'cloudflare_email_routing'
-       WHERE m.address = ? COLLATE NOCASE
-         AND m.status = 'active' AND m.deleted_at IS NULL
-         AND p.mode = ? AND p.status = 'active'
-         ${requirePlus ? "AND m.plus_addressing = 1" : ""}
-       LIMIT 1`
-    ).bind(address, mode).first<{
-      id: string;
-      address: string;
-      plus_addressing: number;
-    }>();
-  };
+  if (!isValidAddress(recipient)) return null;
 
-  const exact = await lookup(recipient, false);
+  const exact = await lookupActiveRecipient(env, recipient, false);
   if (exact) {
-    return { id: exact.id, address: exact.address, plusAddressing: exact.plus_addressing === 1 };
+    return {
+      id: exact.id,
+      address: exact.address,
+      plusAddressing: exact.plus_addressing === 1
+    };
   }
-  if (mode !== "catch_all") return null;
+
+  if (routingMode(env) !== "catch_all") return null;
+
   const at = recipient.lastIndexOf("@");
   const plus = recipient.slice(0, at).indexOf("+");
   if (at < 1 || plus < 1) return null;
+
   const base = `${recipient.slice(0, plus)}@${recipient.slice(at + 1)}`;
-  const tagged = await lookup(base, true);
+  const tagged = await lookupActiveRecipient(env, base, true);
   return tagged
     ? { id: tagged.id, address: tagged.address, plusAddressing: true }
     : null;
 }
 
 export function validateLocalPart(value: unknown): string {
-  if (typeof value !== "string") throw new HttpError(400, "Invalid mailbox local part", "invalid_local_part");
+  if (typeof value !== "string") {
+    throw new HttpError(400, "Invalid mailbox local part", "invalid_local_part");
+  }
   const localPart = value.trim().toLowerCase();
   if (
     localPart.length < 1 ||

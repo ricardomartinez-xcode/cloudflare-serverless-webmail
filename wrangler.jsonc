@@ -17,8 +17,8 @@
     "not_found_handling": "single-page-application"
   },
   "vars": {
-    "MAIL_DOMAIN": "relead.com.mx",
-    "DEFAULT_FROM": "mail@relead.com.mx",
+    "MAIL_DOMAIN": "relnets.com",
+    "DEFAULT_FROM": "mail@relnets.com",
     "ENVIRONMENT": "production",
     "AUTH_SESSION_TTL_SECONDS": "604800",
     "AUTH_IDLE_TTL_SECONDS": "86400",

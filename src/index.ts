@@ -37,6 +37,57 @@ const CSP = [
   "form-action 'self'"
 ].join("; ");
 
+type MultiDomainEnv = Env & { MAIL_DOMAINS?: string };
+
+function mailDomains(env: Env): string[] {
+  const configured = String((env as MultiDomainEnv).MAIL_DOMAINS || env.MAIL_DOMAIN || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(configured));
+}
+
+function domainFromAddress(address: string): string {
+  const normalized = String(address || "").trim().toLowerCase();
+  const at = normalized.lastIndexOf("@");
+  return at > 0 ? normalized.slice(at + 1) : "";
+}
+
+function scopedMailDomain(env: Env, domain: string): Env {
+  return new Proxy(env as object, {
+    get(target, property, receiver) {
+      if (property === "MAIL_DOMAIN") return domain;
+      return Reflect.get(target, property, receiver);
+    }
+  }) as Env;
+}
+
+function requireAllowedDomain(env: Env, value: unknown): string {
+  const domain = String(value || env.MAIL_DOMAIN || "").trim().toLowerCase();
+  const allowed = mailDomains(env);
+  if (!domain || !allowed.includes(domain)) {
+    throw new HttpError(400, "Dominio de correo no permitido", "invalid_mail_domain");
+  }
+  return domain;
+}
+
+async function adminEnv(request: Request, env: Env): Promise<Env> {
+  const url = new URL(request.url);
+  const createsMailbox =
+    request.method === "POST" &&
+    (url.pathname === "/api/admin/mailboxes" || url.pathname === "/api/admin/users-with-mailbox");
+  if (!createsMailbox) return env;
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = await request.clone().json<Record<string, unknown>>();
+  } catch {
+    return env;
+  }
+  const domain = requireAllowedDomain(env, body.domain);
+  return scopedMailDomain(env, domain);
+}
+
 function withSecurityHeaders(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
   headers.set("content-security-policy", CSP);
@@ -64,7 +115,7 @@ async function handleFetch(
   const url = new URL(request.url);
 
   if (url.pathname === "/health" && request.method === "GET") {
-    return json({ ok: true, service: "serverless-webmail" });
+    return json({ ok: true, service: "serverless-webmail", brand: "Mail RelNets", mailDomains: mailDomains(env) });
   }
 
   if (url.pathname === "/api/auth/config" && request.method === "GET") {
@@ -73,7 +124,9 @@ async function handleFetch(
         enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
         siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
       },
-      password: { minLength: 6, maxLength: 256 }
+      password: { minLength: 6, maxLength: 256 },
+      mailDomains: mailDomains(env),
+      brand: "Mail RelNets"
     });
   }
 
@@ -92,7 +145,8 @@ async function handleFetch(
     }
 
     if (url.pathname.startsWith("/api/admin/")) {
-      return await handleAdminRequest(request, env, principal) ?? json({ error: "Not found" }, 404);
+      const effectiveEnv = await adminEnv(request, env);
+      return await handleAdminRequest(request, effectiveEnv, principal) ?? json({ error: "Not found" }, 404);
     }
 
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
@@ -141,8 +195,10 @@ async function handleFetch(
 
   if (isHtml && assetResponse.ok) {
     const html = (await assetResponse.text())
-      .replaceAll('minlength="12"', 'minlength="6"')
-      .replace("Entre 12 y 256 caracteres.", "Entre 6 y 256 caracteres.");
+      .replaceAll('minlength="12"', 'milength="6"')
+      .replace("Entre 12 y 256 caracteres.", "Entre 6 y 256 caracteres.")
+      .replace("</head>", '<link rel="stylesheet" href="/mail-relnets.css"></head>')
+      .replace("</body>", '<script src="/mail-relnets.js" defer></script></body>');
     return new Response(html, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,
@@ -175,7 +231,13 @@ export default {
   },
 
   async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
-    await storeInboundMessage(message, env);
+    const domain = domainFromAddress(message.to);
+    const allowed = mailDomains(env);
+    if (!allowed.includes(domain)) {
+      message.setReject("Unknown mailbox domain");
+      return;
+    }
+    await storeInboundMessage(message, scopedMailDomain(env, domain));
   },
 
   async scheduled(

@@ -65,7 +65,8 @@
     "crons": [
       "*/15 * * * *",
       "17 3 * * *"
-    ],
+    ]
+  },
   "observability": {
     "enabled": true,
     "logs": {

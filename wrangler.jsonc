@@ -8,10 +8,16 @@
   ],
   "workers_dev": false,
   "preview_urls": false,
-  "route": {
-    "pattern": "mail.relead.com.mx",
-    "custom_domain": true
-  },
+  "routes": [
+    {
+      "pattern": "mail.relead.com.mx",
+      "custom_domain": true
+    },
+    {
+      "pattern": "mail.relnets.com",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

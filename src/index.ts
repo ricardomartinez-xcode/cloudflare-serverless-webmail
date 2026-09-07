@@ -80,7 +80,7 @@ async function adminEnv(request: Request, env: Env): Promise<Env> {
 
   let body: Record<string, unknown> = {};
   try {
-    body = await request.clone().json<Record<string, unknown>>();
+    body = (await request.clone().json()) as Record<string, unknown>;
   } catch {
     return env;
   }
@@ -195,7 +195,7 @@ async function handleFetch(
 
   if (isHtml && assetResponse.ok) {
     const html = (await assetResponse.text())
-      .replaceAll('minlength="12"', 'milength="6"')
+      .replaceAll(+minlength="12"', 'minlength="6"')
       .replace("Entre 12 y 256 caracteres.", "Entre 6 y 256 caracteres.")
       .replace("</head>", '<link rel="stylesheet" href="/mail-relnets.css"></head>')
       .replace("</body>", '<script src="/mail-relnets.js" defer></script></body>');

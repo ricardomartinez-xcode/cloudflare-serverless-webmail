@@ -54,12 +54,13 @@ function domainFromAddress(address: string): string {
 }
 
 function scopedMailDomain(env: Env, domain: string): Env {
-  return new Proxy(env as object, {
+  const proxy = new Proxy(env as unknown as Record<PropertyKey, unknown>, {
     get(target, property, receiver) {
       if (property === "MAIL_DOMAIN") return domain;
       return Reflect.get(target, property, receiver);
     }
-  }) as Env;
+  });
+  return proxy as unknown as Env;
 }
 
 function requireAllowedDomain(env: Env, value: unknown): string {
@@ -195,7 +196,7 @@ async function handleFetch(
 
   if (isHtml && assetResponse.ok) {
     const html = (await assetResponse.text())
-      .replaceAll(+minlength="12"', 'minlength="6"')
+      .replaceAll('minlength="12"', 'minlength="6"')
       .replace("Entre 12 y 256 caracteres.", "Entre 6 y 256 caracteres.")
       .replace("</head>", '<link rel="stylesheet" href="/mail-relnets.css"></head>')
       .replace("</body>", '<script src="/mail-relnets.js" defer></script></body>');

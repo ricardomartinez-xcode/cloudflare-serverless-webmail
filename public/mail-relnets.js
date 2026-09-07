@@ -62,17 +62,50 @@
     switcher.insertAdjacentElement("afterend", note);
   };
 
+  // The legacy UI serializes mailbox creation explicitly, so enrich those
+  // API requests with the currently selected domain without changing auth/CSRF.
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    try {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url || "";
+      const method = String(init.method || (typeof input !== "string" && !(input instanceof URL) ? input?.method : "GET") || "GET").toUpperCase();
+      const isMailboxCreate = method === "POST" && (
+        url.includes("/api/admin/mailboxes") ||
+        url.includes("/api/admin/users-with-mailbox")
+      );
+
+      if (isMailboxCreate && typeof init.body === "string") {
+        const contentType =
+          new Headers(init.headers || (typeof input !== "string" && !(input instanceof URL) ? input?.headers : undefined))
+            .get("content-type") || "";
+        if (contentType.toLowerCase().includes("application/json")) {
+          const payload = JSON.parse(init.body);
+          if (payload && typeof payload === "object" && !payload.domain) {
+            const selected = document.querySelector('select[name="domain"]')?.value;
+            if (selected && domains.includes(selected)) {
+              payload.domain = selected;
+              init = { ...init, body: JSON.stringify(payload) };
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Never block the original request because of progressive UI enhancement.
+    }
+    return nativeFetch(input, init);
+  };
+
   const apply = () => {
     replaceBrandText();
     ensureDomainField();
     addMultiDomainHint();
   };
 
-  fetch("/api/auth/config", { credentials: "same-origin" })
+  nativeFetch("/api/auth/config", { credentials: "same-origin" })
     .then((r) => r.ok ? r.json() : null)
     .then((config) => {
       if (Array.isArray(config?.mailDomains) && config.mailDomains.length) {
-        domains = config.mailDomains.filter((d) => typeof d === "string" && d.includes("@") === false);
+        domains = config.mailDomains.filter((d) => typeof d === "string" && !d.includes("@"));
       }
     })
     .catch(() => {})

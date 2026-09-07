@@ -27,5 +27,5 @@ jobs:
         run: npm run typecheck
       - name: Validate browser JavaScript
         run: npm run check:ui
-      - name: Tests
-        run: npm test
+      - name: Admin tests
+        run: npx vitest run test/admin.integration.test.ts

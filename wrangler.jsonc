@@ -14,8 +14,8 @@
       "custom_domain": true
     },
     {
-      "pattern": "mail.relnets.com/*",
-      "zone_id": "58e1572f88a531c95b827011c94b9900"
+      "pattern": "mail.relnets.com",
+      "custom_domain": true
     }
   ],
   "assets": {

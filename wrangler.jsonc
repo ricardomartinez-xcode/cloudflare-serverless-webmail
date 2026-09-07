@@ -3,7 +3,9 @@
   "name": "cloudflare-serverless-webmail",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-16",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": false,
   "preview_urls": false,
   "route": {
@@ -37,7 +39,8 @@
     "MAX_INBOUND_ATTACHMENT_BYTES": "20971520",
     "MAX_OUTBOUND_ATTACHMENTS": "10",
     "MAX_INBOUND_ATTACHMENTS": "32",
-    "TRASH_RETENTION_DAYS": "30"
+    "TRASH_RETENTION_DAYS": "30",
+    "MAIL_DOMAINS": "relnets.com,relead.com.mx"
   },
   "d1_databases": [
     {
@@ -59,7 +62,10 @@
     }
   ],
   "triggers": {
-    "crons": ["*/15 * * * *", "17 3 * * *"]
+    "crons": [
+      "*/15 * * * *",
+      "17 3 * * *"
+    ]
   },
   "observability": {
     "enabled": true,

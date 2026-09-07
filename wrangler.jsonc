@@ -12,6 +12,10 @@
     {
       "pattern": "mail.relead.com.mx",
       "custom_domain": true
+    },
+    {
+      "pattern": "mail.relnets.com/*",
+      "zone_id": "58e1572f88a531c95b827011c94b9900"
     }
   ],
   "assets": {

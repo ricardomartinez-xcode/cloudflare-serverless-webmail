@@ -12,10 +12,6 @@
     {
       "pattern": "mail.relead.com.mx",
       "custom_domain": true
-    },
-    {
-      "pattern": "mail.relnets.com",
-      "custom_domain": true
     }
   ],
   "assets": {

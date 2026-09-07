@@ -19,7 +19,7 @@
     "not_found_handling": "single-page-application"
   },
   "vars": {
-    "MAIL_DOMAIN": "relnets.com",
+    "MAIL_DOMAIN": "relead.com.mx",
     "MAIL_DOMAINS": "relnets.com,relead.com.mx",
     "DEFAULT_FROM": "mail@relnets.com",
     "ENVIRONMENT": "production",

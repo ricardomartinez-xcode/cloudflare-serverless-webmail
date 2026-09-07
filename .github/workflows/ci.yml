@@ -24,3 +24,5 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Generate Worker binding types
         run: npm run types
+      - name: TypeScript
+        run: npm run typecheck

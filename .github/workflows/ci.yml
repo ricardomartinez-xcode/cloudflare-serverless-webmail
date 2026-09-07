@@ -27,3 +27,7 @@ jobs:
         run: npm run typecheck
       - name: Validate browser JavaScript
         run: npm run check:ui
+      - name: Tests
+        run: npm test
+      - name: Check committed secrets
+        run: npm run check:secrets

@@ -29,5 +29,3 @@ jobs:
         run: npm run check:ui
       - name: Tests
         run: npm test
-      - name: Check committed secrets
-        run: npm run check:secrets

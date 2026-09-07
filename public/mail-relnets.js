@@ -1,160 +1,225 @@
+
 (() => {
   const BRAND = "Mail RelNets";
   const MARK = "/brand/relnets-mark.png";
   let domains = ["relnets.com", "relead.com.mx"];
-  let scheduled = false;
+  const nativeFetch = window.fetch.bind(window);
 
-  const setText = (el, value) => {
+  function setText(el, value) {
     if (el && el.textContent !== value) el.textContent = value;
-  };
+  }
 
-  const setAttr = (el, name, value) => {
-    if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
-  };
-
-  const replaceBrandText = (root = document) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-
-    for (const node of nodes) {
-      const current = node.nodeValue || "";
-      if (/Relead Mail/i.test(current)) {
-        node.nodeValue = current.replace(/Relead Mail/gi, BRAND);
-      }
-    }
-
-    if (document.title !== BRAND) document.title = BRAND;
-
+  function brandUi() {
+    document.title = BRAND;
     document.querySelectorAll(".brand-mark img, .placeholder-symbol img").forEach((img) => {
-      setAttr(img, "src", MARK);
-      setAttr(img, "alt", "RelNets");
+      if (img.getAttribute("src") !== MARK) img.setAttribute("src", MARK);
+      if (img.getAttribute("alt") !== "RelNets") img.setAttribute("alt", "RelNets");
     });
-
     document.querySelectorAll(".brand-name").forEach((el) => setText(el, BRAND));
     document.querySelectorAll(".brand-subtitle").forEach((el) => setText(el, "Secure Mail Workspace"));
-  };
+    document.querySelectorAll(".eyebrow").forEach((el) => {
+      if (/relead mail/i.test(el.textContent || "")) setText(el, BRAND.toUpperCase());
+    });
+  }
 
-  const ensureDomainField = () => {
-    document.querySelectorAll('input[name="localPart"]').forEach((local) => {
-      const form = local.closest("form");
-      if (!form || form.querySelector('[name="domain"]')) return;
+  function optionLabel(option) {
+    const parts = String(option.textContent || "").split(" · ");
+    return { address: parts[0] || "Buzón", role: parts[1] || "", status: parts[2] || "" };
+  }
 
-      const field = local.closest(".field") || local.parentElement;
-      if (!field) return;
+  function closePicker(root) {
+    if (!root) return;
+    root.classList.remove("is-open");
+    root.querySelector(".rn-mailbox-trigger")?.setAttribute("aria-expanded", "false");
+    document.documentElement.classList.remove("rn-picker-open");
+  }
 
-      const label = field.querySelector("label");
-      if (label && label.textContent !== "Dirección antes de @") {
-        label.textContent = "Dirección antes de @";
+  function ensureMailboxPicker() {
+    const select = document.getElementById("mailbox-select");
+    if (!select || select.dataset.rnEnhanced === "true") return;
+
+    const shell = document.createElement("div");
+    shell.className = "rn-mailbox-picker";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "rn-mailbox-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+
+    const panel = document.createElement("div");
+    panel.className = "rn-mailbox-panel";
+    panel.setAttribute("role", "listbox");
+    panel.setAttribute("aria-label", "Seleccionar buzón");
+
+    const backdrop = document.createElement("button");
+    backdrop.type = "button";
+    backdrop.className = "rn-mailbox-backdrop";
+    backdrop.setAttribute("aria-label", "Cerrar selector de buzón");
+
+    function syncTrigger() {
+      const selected = select.options[select.selectedIndex];
+      const info = selected ? optionLabel(selected) : { address: "Selecciona un buzón", role: "", status: "" };
+      trigger.replaceChildren();
+      const address = document.createElement("span");
+      address.className = "rn-mailbox-trigger-address";
+      address.textContent = info.address;
+      const meta = document.createElement("span");
+      meta.className = "rn-mailbox-trigger-meta";
+      meta.textContent = [info.role, info.status].filter(Boolean).join(" · ");
+      const caret = document.createElement("span");
+      caret.className = "rn-mailbox-caret";
+      caret.textContent = "⌄";
+      const copy = document.createElement("span");
+      copy.className = "rn-mailbox-trigger-copy";
+      copy.append(address, meta);
+      trigger.append(copy, caret);
+    }
+
+    function renderOptions() {
+      panel.replaceChildren();
+      Array.from(select.options).forEach((option) => {
+        const info = optionLabel(option);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "rn-mailbox-option";
+        button.dataset.value = option.value;
+        button.setAttribute("role", "option");
+        button.setAttribute("aria-selected", String(option.value === select.value));
+
+        const domain = info.address.includes("@") ? info.address.split("@").pop() : "";
+        const top = document.createElement("span");
+        top.className = "rn-mailbox-option-top";
+        const addr = document.createElement("strong");
+        addr.textContent = info.address;
+        const badge = document.createElement("span");
+        badge.className = "rn-domain-badge";
+        badge.textContent = domain;
+        top.append(addr, badge);
+
+        const meta = document.createElement("span");
+        meta.className = "rn-mailbox-option-meta";
+        meta.textContent = [info.role, info.status].filter(Boolean).join(" · ");
+        button.append(top, meta);
+
+        button.addEventListener("click", () => {
+          if (select.value !== option.value) {
+            select.value = option.value;
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          panel.querySelectorAll(".rn-mailbox-option").forEach((item) =>
+            item.setAttribute("aria-selected", String(item.dataset.value === select.value))
+          );
+          syncTrigger();
+          closePicker(shell);
+        });
+        panel.append(button);
+      });
+      syncTrigger();
+    }
+
+    trigger.addEventListener("click", () => {
+      const opening = !shell.classList.contains("is-open");
+      if (opening) {
+        renderOptions();
+        shell.classList.add("is-open");
+        trigger.setAttribute("aria-expanded", "true");
+        document.documentElement.classList.add("rn-picker-open");
+        requestAnimationFrame(() => {
+          panel.querySelector('[aria-selected="true"]')?.focus();
+        });
+      } else {
+        closePicker(shell);
       }
+    });
 
-      const wrap = document.createElement("div");
-      wrap.className = "field mail-domain-field";
-      const domainLabel = document.createElement("label");
-      domainLabel.textContent = "Dominio";
+    backdrop.addEventListener("click", () => closePicker(shell));
+    select.addEventListener("change", () => {
+      syncTrigger();
+      renderOptions();
+    });
+    new MutationObserver(renderOptions).observe(select, { childList: true, subtree: true });
+
+    select.classList.add("rn-native-mailbox-select");
+    select.dataset.rnEnhanced = "true";
+    select.insertAdjacentElement("afterend", shell);
+    shell.append(trigger, backdrop, panel);
+    renderOptions();
+  }
+
+  function ensureDomainField() {
+    document.querySelectorAll('input[name="localPart"]').forEach((input) => {
+      const form = input.closest("form");
+      if (!form || form.querySelector('select[name="domain"]')) return;
+      const host = input.closest(".field") || input.parentElement;
+      if (!host) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "field rn-domain-field";
+      const label = document.createElement("label");
+      label.textContent = "Dominio";
       const select = document.createElement("select");
       select.name = "domain";
       select.required = true;
-      select.setAttribute("aria-label", "Dominio del buzón");
+      domains.forEach((domain) => select.append(new Option(`@${domain}`, domain)));
+      wrapper.append(label, select);
+      host.insertAdjacentElement("afterend", wrapper);
+    });
+  }
 
-      for (const domain of domains) {
-        const option = document.createElement("option");
-        option.value = domain;
-        option.textContent = `@${domain}`;
-        select.appendChild(option);
+  function enhanceAdminPayload(input, init) {
+    try {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url || "";
+      const method = String(init?.method || (typeof input !== "string" && !(input instanceof URL) ? input?.method : "GET") || "GET").toUpperCase();
+      const target = method === "POST" && (url.includes("/api/admin/mailboxes") || url.includes("/api/admin/users-with-mailbox"));
+      if (!target || typeof init?.body !== "string") return init;
+
+      const headers = new Headers(init.headers || (typeof input !== "string" && !(input instanceof URL) ? input?.headers : undefined));
+      if (!(headers.get("content-type") || "").toLowerCase().includes("application/json")) return init;
+
+      const payload = JSON.parse(init.body);
+      if (payload && typeof payload === "object" && !payload.domain) {
+        const chosen = document.querySelector('select[name="domain"]')?.value;
+        if (chosen && domains.includes(chosen)) return { ...init, body: JSON.stringify({ ...payload, domain: chosen }) };
       }
+    } catch (_) {}
+    return init;
+  }
 
-      wrap.append(domainLabel, select);
-      field.insertAdjacentElement("afterend", wrap);
+  window.fetch = async (input, init = {}) => nativeFetch(input, enhanceAdminPayload(input, init));
+
+  async function loadConfig() {
+    try {
+      const response = await nativeFetch("/api/auth/config", { credentials: "same-origin" });
+      if (!response.ok) return;
+      const config = await response.json();
+      if (Array.isArray(config?.mailDomains) && config.mailDomains.length) {
+        domains = config.mailDomains.filter((value) => typeof value === "string" && value.includes("."));
+      }
+    } catch (_) {}
+  }
+
+  function apply() {
+    brandUi();
+    ensureMailboxPicker();
+    ensureDomainField();
+  }
+
+  let queued = false;
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      apply();
     });
   };
 
-  const addMultiDomainHint = () => {
-    const switcher = document.querySelector("[data-mailbox-selector], .mailbox-selector, #mailboxSelector");
-    if (!switcher || switcher.parentElement?.querySelector(".multi-domain-note")) return;
-
-    const note = document.createElement("div");
-    note.className = "multi-domain-note";
-    note.textContent = domains.map((d) => `@${d}`).join("  ·  ");
-    switcher.insertAdjacentElement("afterend", note);
-  };
-
-  const apply = () => {
-    scheduled = false;
-    replaceBrandText();
-    ensureDomainField();
-    addMultiDomainHint();
-  };
-
-  const scheduleApply = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(apply);
-  };
-
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input, init = {}) => {
-    try {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input?.url || "";
-      const method = String(
-        init.method ||
-          (typeof input !== "string" && !(input instanceof URL) ? input?.method : "GET") ||
-          "GET"
-      ).toUpperCase();
-
-      const isMailboxCreate =
-        method === "POST" &&
-        (url.includes("/api/admin/mailboxes") ||
-          url.includes("/api/admin/users-with-mailbox"));
-
-      if (isMailboxCreate && typeof init.body === "string") {
-        const headers = new Headers(
-          init.headers ||
-            (typeof input !== "string" && !(input instanceof URL) ? input?.headers : undefined)
-        );
-        const contentType = headers.get("content-type") || "";
-
-        if (contentType.toLowerCase().includes("application/json")) {
-          const payload = JSON.parse(init.body);
-          if (payload && typeof payload === "object" && !payload.domain) {
-            const selected = document.querySelector('select[name="domain"]')?.value;
-            if (selected && domains.includes(selected)) {
-              payload.domain = selected;
-              init = { ...init, body: JSON.stringify(payload) };
-            }
-          }
-        }
-      }
-    } catch {
-      // Progressive enhancement must never block the original request.
-    }
-
-    return nativeFetch(input, init);
-  };
-
-  nativeFetch("/api/auth/config", { credentials: "same-origin" })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((config) => {
-      if (Array.isArray(config?.mailDomains) && config.mailDomains.length) {
-        domains = config.mailDomains.filter(
-          (domain) => typeof domain === "string" && !domain.includes("@")
-        );
-      }
-    })
-    .catch(() => {})
-    .finally(scheduleApply);
-
   new MutationObserver((records) => {
-    if (records.some((record) => record.addedNodes.length || record.removedNodes.length)) {
-      scheduleApply();
-    }
+    if (records.some((record) => record.addedNodes.length || record.removedNodes.length)) schedule();
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  document.addEventListener("DOMContentLoaded", scheduleApply, { once: true });
-  scheduleApply();
+  window.addEventListener("resize", schedule, { passive: true });
+  document.addEventListener("DOMContentLoaded", schedule, { once: true });
+  loadConfig().finally(schedule);
+  schedule();
 })();

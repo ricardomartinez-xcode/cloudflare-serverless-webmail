@@ -101,7 +101,7 @@ describe("administrative users and mailboxes", () => {
     });
     expect(response?.status).toBe(201);
     await expect(response?.json()).resolves.toMatchObject({
-      mailbox: { address: "support-test@relead.com.mx", status: "active" },
+      mailbox: { address: "support-test@relnets.com", status: "active" },
       provisioning: { status: "active", externalRuleId: null }
     });
     expect(fetchSpy).not.toHaveBeenCalled();

@@ -19,7 +19,7 @@ describe("Cloudflare Email Routing client", () => {
       .mockResolvedValueOnce(api([], { total_pages: 1 }))
       .mockResolvedValueOnce(api({
         id: "b".repeat(32), enabled: true, source: "api",
-        actions: [{ type: "worker", value: ["cloudflare-serverless-webmail"] }],
+        actions: [{ type: "worker", value: ["webmail-relnets"] }],
         matchers: [{ type: "literal", field: "to", value: "ventas@relead.com.mx" }]
       }));
     const rule = await new CloudflareEmailRoutingClient(env, fetcher).ensureRule("ventas@relead.com.mx");
@@ -28,7 +28,7 @@ describe("Cloudflare Email Routing client", () => {
     expect(url).toBe(`https://api.cloudflare.com/client/v4/zones/${zoneId}/email/routing/rules`);
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toMatchObject({
-      actions: [{ type: "worker", value: ["cloudflare-serverless-webmail"] }],
+      actions: [{ type: "worker", value: ["webmail-relnets"] }],
       matchers: [{ type: "literal", field: "to", value: "ventas@relead.com.mx" }],
       enabled: true,
       source: "api"
@@ -39,7 +39,7 @@ describe("Cloudflare Email Routing client", () => {
   it("reuses an existing compatible rule without creating a duplicate", async () => {
     const existing = {
       id: "c".repeat(32), enabled: true, source: "api",
-      actions: [{ type: "worker", value: ["cloudflare-serverless-webmail"] }],
+      actions: [{ type: "worker", value: ["webmail-relnets"] }],
       matchers: [{ type: "literal", field: "to", value: "ventas@relead.com.mx" }]
     };
     const fetcher = vi.fn().mockResolvedValue(api([existing], { total_pages: 1 }));
@@ -52,7 +52,7 @@ describe("Cloudflare Email Routing client", () => {
     const existing = {
       id: "d".repeat(32), name: "Webmail: ventas@relead.com.mx", enabled: true,
       priority: 0, source: "api",
-      actions: [{ type: "worker", value: ["cloudflare-serverless-webmail"] }],
+      actions: [{ type: "worker", value: ["webmail-relnets"] }],
       matchers: [{ type: "literal", field: "to", value: "ventas@relead.com.mx" }]
     };
     const fetcher = vi.fn()

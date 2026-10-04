@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "cloudflare-serverless-webmail",
+  "name": "webmail-relnets",
+  "account_id": "e8cee5957315e28c1b4e4b2410c5fbcc",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-16",
   "compatibility_flags": [
@@ -37,8 +38,8 @@
     "AUTH_TURNSTILE_ENABLED": "false",
     "TURNSTILE_SITE_KEY": "",
     "EMAIL_ROUTING_MODE": "catch_all",
-    "EMAIL_ROUTING_WORKER_NAME": "cloudflare-serverless-webmail",
-    "CLOUDFLARE_ACCOUNT_ID": "",
+    "EMAIL_ROUTING_WORKER_NAME": "webmail-relnets",
+    "CLOUDFLARE_ACCOUNT_ID": "e8cee5957315e28c1b4e4b2410c5fbcc",
     "CLOUDFLARE_ZONE_ID": "",
     "MAX_MESSAGE_BYTES": "26214400",
     "MAX_BODY_BYTES": "2097152",

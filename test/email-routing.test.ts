@@ -6,7 +6,7 @@ const token = "test-routing-token-that-is-never-logged";
 const env = {
   CLOUDFLARE_ZONE_ID: zoneId,
   CLOUDFLARE_EMAIL_ROUTING_TOKEN: token,
-  EMAIL_ROUTING_WORKER_NAME: "cloudflare-serverless-webmail"
+  EMAIL_ROUTING_WORKER_NAME: "webmail-relnets"
 } as unknown as Env;
 
 function api(result: unknown, resultInfo?: unknown, status = 200): Response {

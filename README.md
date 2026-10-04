@@ -43,14 +43,14 @@ El rol global de administrador no permite leer correo por sí solo. Las rutas de
 
 ## Recursos configurados
 
-- Worker en `wrangler.jsonc`: `cloudflare-serverless-webmail`
+- Worker en `wrangler.jsonc`: `webmail-relnets`
 - Host: `mail.relead.com.mx`
 - Dominio de correo: `relead.com.mx`
 - D1: `serverless-webmail`, binding `WEBMAIL_DB`
 - R2: `serverless-webmail-messages`, binding `MAIL_STORE`
 - Email Service: binding `SEND_EMAIL`
 
-La solicitud original mencionaba `serverless-webmail` como nombre del Worker. El repositorio y las reglas actuales apuntan a `cloudflare-serverless-webmail`; no se renombra en esta rama porque hacerlo exigiría una migración operativa de Email Routing.
+La solicitud original mencionaba `serverless-webmail` como nombre del Worker. El repositorio y las reglas actuales apuntan a `webmail-relnets`; no se renombra en esta rama porque hacerlo exigiría una migración operativa de Email Routing.
 
 ## Migraciones
 
@@ -85,7 +85,7 @@ Variables no secretas en `wrangler.jsonc`:
 | `AUTH_TURNSTILE_ENABLED` | `false` | habilita validación de login en servidor |
 | `TURNSTILE_SITE_KEY` | vacío | clave pública mostrada en login |
 | `EMAIL_ROUTING_MODE` | `catch_all` | `catch_all` o `explicit_rules` |
-| `EMAIL_ROUTING_WORKER_NAME` | `cloudflare-serverless-webmail` | acción Worker de reglas explícitas |
+| `EMAIL_ROUTING_WORKER_NAME` | `webmail-relnets` | acción Worker de reglas explícitas |
 | `CLOUDFLARE_ACCOUNT_ID` | vacío | referencia operativa; la API de reglas por zona no lo usa |
 | `CLOUDFLARE_ZONE_ID` | vacío | zona usada por reglas explícitas |
 
@@ -170,7 +170,7 @@ Payload de alta verificado:
 
 ```json
 {
-  "actions": [{ "type": "worker", "value": ["cloudflare-serverless-webmail"] }],
+  "actions": [{ "type": "worker", "value": ["webmail-relnets"] }],
   "matchers": [{ "type": "literal", "field": "to", "value": "ventas@relead.com.mx" }],
   "enabled": true,
   "name": "Webmail: ventas@relead.com.mx",
@@ -238,7 +238,7 @@ Las pruebas usan D1, R2 y bindings locales de `workerd`; la API de Email Routing
 
 ## Despliegue manual
 
-1. Respalda D1 y confirma que el Worker en producción se llama `cloudflare-serverless-webmail`.
+1. Respalda D1 y confirma que el Worker en producción se llama `webmail-relnets`.
 2. Configura `AUTH_ENCRYPTION_KEY` y, si aplica, Turnstile/Email Routing.
 3. Aplica `0002_native_auth.sql` con `npm run db:remote` durante una ventana controlada.
 4. Crea el primer administrador con `npm run admin:create -- --remote ...`.

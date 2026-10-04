@@ -1,0 +1,46 @@
+name: Remove Legacy Cloudflare Build Trigger
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/remove-legacy-cloudflare-build-trigger.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      OLD_ACCOUNT_ID: 41ffa6a1a7c184fd4308f87780a62cc4
+      OLD_WORKER: cloudflare-serverless-webmail
+    steps:
+      - name: Remove legacy Workers Builds triggers
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4"
+          auth=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
+
+          env_json="$(curl -fsS "${auth[@]}"             "${api}/accounts/${OLD_ACCOUNT_ID}/workers/services/${OLD_WORKER}/environments/production")"
+          tag="$(echo "$env_json" | jq -r '.result.script.tag // empty')"
+          test -n "$tag"
+          echo "Legacy worker tag resolved."
+
+          triggers="$(curl -fsS "${auth[@]}"             "${api}/accounts/${OLD_ACCOUNT_ID}/builds/workers/${tag}/triggers")"
+          echo "$triggers" | jq '{success,errors,trigger_count:(.result|length)}'
+          echo "$triggers" | jq -e '.success == true' >/dev/null
+
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            response="$(curl -sS "${auth[@]}" -X DELETE               "${api}/accounts/${OLD_ACCOUNT_ID}/builds/triggers/${id}")"
+            echo "$response" | jq '{success,errors}'
+            echo "$response" | jq -e '.success == true' >/dev/null
+          done < <(echo "$triggers" | jq -r '.result[]?.trigger_uuid')
+
+          remaining="$(curl -fsS "${auth[@]}"             "${api}/accounts/${OLD_ACCOUNT_ID}/builds/workers/${tag}/triggers")"
+          echo "$remaining" | jq '{success,errors,remaining:(.result|length)}'
+          echo "$remaining" | jq -e '.success == true and (.result|length)==0' >/dev/null

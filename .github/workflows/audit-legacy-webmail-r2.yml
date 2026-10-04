@@ -1,0 +1,42 @@
+name: Audit Legacy Webmail R2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/audit-legacy-webmail-r2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      OLD_ACCOUNT_ID: 41ffa6a1a7c184fd4308f87780a62cc4
+      BUCKET: serverless-webmail-messages
+    steps:
+      - name: Audit legacy R2 metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4"
+          auth=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
+          : > /tmp/manifest.tsv
+          cursor=""
+          while :; do
+            url="${api}/accounts/${OLD_ACCOUNT_ID}/r2/buckets/${BUCKET}/objects?per_page=1000"
+            if [ -n "$cursor" ]; then url="$url&cursor=$(printf '%s' "$cursor" | jq -sRr @uri)"; fi
+            page="$(curl -fsS "${auth[@]}" "$url")"
+            echo "$page" | jq -r '(.result // [])[] | [.key, (.size // 0), (.etag // "")] | @tsv' >> /tmp/manifest.tsv
+            truncated="$(echo "$page" | jq -r '.result_info.is_truncated // false')"
+            cursor="$(echo "$page" | jq -r '.result_info.cursor // empty')"
+            [ "$truncated" = "true" ] && [ -n "$cursor" ] || break
+          done
+          LC_ALL=C sort -o /tmp/manifest.tsv /tmp/manifest.tsv
+          count="$(wc -l < /tmp/manifest.tsv | tr -d ' ')"
+          bytes="$(awk -F '\t' '{s+=$2} END{printf "%.0f",s+0}' /tmp/manifest.tsv)"
+          digest="$(sha256sum /tmp/manifest.tsv | awk '{print $1}')"
+          jq -n --argjson count "$count" --argjson bytes "$bytes" --arg digest "$digest"             '{bucket:"serverless-webmail-messages",object_count:$count,total_bytes:$bytes,manifest_sha256:$digest}'

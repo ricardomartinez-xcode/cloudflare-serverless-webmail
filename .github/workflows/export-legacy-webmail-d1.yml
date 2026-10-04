@@ -1,0 +1,53 @@
+name: Export Legacy Webmail D1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/export-legacy-webmail-d1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 41ffa6a1a7c184fd4308f87780a62cc4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Export legacy D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > legacy-wrangler.jsonc <<'JSON'
+          {
+            "name": "legacy-webmail-export",
+            "account_id": "41ffa6a1a7c184fd4308f87780a62cc4",
+            "d1_databases": [
+              {
+                "binding": "LEGACY_DB",
+                "database_name": "serverless-webmail",
+                "database_id": "d0509d70-8784-4620-92a0-6406a8ecb7de"
+              }
+            ]
+          }
+          JSON
+          npx wrangler d1 export LEGACY_DB --remote --config legacy-wrangler.jsonc --output legacy-webmail.sql
+          test -s legacy-webmail.sql
+          echo "Export created: $(wc -c < legacy-webmail.sql) bytes"
+          sha256sum legacy-webmail.sql | sed 's/  .*/  legacy-webmail.sql/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-webmail-d1
+          path: legacy-webmail.sql
+          if-no-files-found: error
+          retention-days: 1

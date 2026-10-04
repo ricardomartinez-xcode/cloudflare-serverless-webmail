@@ -41,13 +41,13 @@ jobs:
             ]
           }
           JSON
-          npx wrangler d1 export LEGACY_DB --remote --config legacy-wrangler.jsonc --output legacy-webmail.sql
+          npx wrangler d1 export LEGACY_DB --remote --config legacy-wrangler.jsonc --no-schema --output legacy-webmail-data.sql
           test -s legacy-webmail.sql
           echo "Export created: $(wc -c < legacy-webmail.sql) bytes"
           sha256sum legacy-webmail.sql | sed 's/  .*/  legacy-webmail.sql/'
       - uses: actions/upload-artifact@v4
         with:
-          name: legacy-webmail-d1
+          name: legacy-webmail-d1-data
           path: legacy-webmail.sql
           if-no-files-found: error
           retention-days: 1

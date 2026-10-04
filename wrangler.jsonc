@@ -40,7 +40,7 @@
     "EMAIL_ROUTING_MODE": "catch_all",
     "EMAIL_ROUTING_WORKER_NAME": "webmail-relnets",
     "CLOUDFLARE_ACCOUNT_ID": "e8cee5957315e28c1b4e4b2410c5fbcc",
-    "CLOUDFLARE_ZONE_ID": "",
+    "CLOUDFLARE_ZONE_ID": "6e5e9950faabc1c8421d74dc0172bad0",
     "MAX_MESSAGE_BYTES": "26214400",
     "MAX_BODY_BYTES": "2097152",
     "MAX_OUTBOUND_ATTACHMENT_BYTES": "3145728",
@@ -53,7 +53,7 @@
     {
       "binding": "WEBMAIL_DB",
       "database_name": "serverless-webmail",
-      "database_id": "d0509d70-8784-4620-92a0-6406a8ecb7de",
+      "database_id": "13bd8e47-7462-4c1f-841b-25e293afeefd",
       "migrations_dir": "migrations"
     }
   ],

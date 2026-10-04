@@ -24,7 +24,7 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-      - name: Export legacy D1
+      - name: Export legacy D1 tables in dependency order
         shell: bash
         run: |
           set -euo pipefail
@@ -41,13 +41,34 @@ jobs:
             ]
           }
           JSON
-          npx wrangler d1 export LEGACY_DB --remote --config legacy-wrangler.jsonc --no-schema --output legacy-webmail-data.sql
-          test -s legacy-webmail-data.sql
-          echo "Export created: $(wc -c < legacy-webmail-data.sql) bytes"
-          sha256sum legacy-webmail-data.sql | sed 's/  .*/  legacy-webmail-data.sql/'
+          mkdir -p legacy-data
+          tables=(
+            users
+            mailboxes
+            mailbox_aliases
+            mailbox_members
+            sessions
+            recovery_tokens
+            recovery_codes
+            audit_logs
+            login_attempts
+            mailbox_provisioning
+            admin_operations
+            messages
+            attachments
+          )
+          i=1
+          for table in "${tables[@]}"; do
+            file="$(printf '%02d-%s.sql' "$i" "$table")"
+            echo "Exporting $table -> $file"
+            npx wrangler d1 export LEGACY_DB --remote --config legacy-wrangler.jsonc --table="$table" --no-schema --output="legacy-data/$file"
+            test -s "legacy-data/$file"
+            i=$((i+1))
+          done
+          echo "Exported $(find legacy-data -type f -name '*.sql' | wc -l) table files."
       - uses: actions/upload-artifact@v4
         with:
-          name: legacy-webmail-d1-data
-          path: legacy-webmail-data.sql
+          name: legacy-webmail-d1-tables
+          path: legacy-data/*.sql
           if-no-files-found: error
           retention-days: 1

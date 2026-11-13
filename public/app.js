@@ -20,6 +20,7 @@
     authIntro: byId("auth-intro"),
     authMessage: byId("auth-message"),
     loginForm: byId("login-form"),
+    ssoLogin: byId("sso-login"),
     loginIdentifier: byId("login-identifier"),
     loginPassword: byId("login-password"),
     loginSubmit: byId("login-submit"),
@@ -1348,6 +1349,8 @@
   async function configureTurnstile() {
     try {
       const config = await apiFetch("/api/auth/config");
+      const sso = config && config.sso;
+      if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
       const turnstile = config && config.turnstile;
       if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
       elements.turnstileContainer.hidden = false;

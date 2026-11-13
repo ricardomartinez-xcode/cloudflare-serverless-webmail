@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <meta name="theme-color" content="#f6f7f8">
-    <meta name="description" content="Webmail privado y administración de buzones de Relead.">
-    <title>Relead Mail</title>
+    <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
+    <title>Relnets Mail</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
   </head>
@@ -17,11 +17,11 @@
       Sin conexión. Puedes consultar lo que ya está abierto y reintentar las acciones al reconectar.
     </div>
 
-    <main class="boot-view" id="boot-view" aria-label="Iniciando Relead Mail">
+    <main class="boot-view" id="boot-view" aria-label="Iniciando Relnets Mail">
       <div class="boot-card" role="status">
         <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
         <div>
-          <strong>Relead Mail</strong>
+          <strong>Relnets Mail</strong>
           <p>Verificando sesión segura…</p>
         </div>
       </div>
@@ -32,13 +32,14 @@
         <header class="auth-brand">
           <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
           <div>
-            <p class="eyebrow">Relead Mail</p>
+            <p class="eyebrow">Relnets Mail</p>
             <h1 id="auth-title" tabindex="-1">Iniciar sesión</h1>
           </div>
         </header>
         <p class="auth-intro" id="auth-intro">Accede con tu correo o nombre de usuario.</p>
         <p class="form-error auth-message" id="auth-message" role="alert" hidden></p>
 
+        <a class="primary-button auth-submit" id="sso-login" href="/api/auth/oidc/start" hidden>Continuar con Relnets SSO</a>
         <form class="auth-form" id="login-form">
           <label class="auth-field" for="login-identifier">
             <span>Correo o usuario</span>
@@ -109,7 +110,7 @@
         <div class="brand-block">
           <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
           <div>
-            <p class="brand-name">Relead Mail</p>
+            <p class="brand-name">Relnets Mail</p>
             <p class="brand-subtitle">Correo seguro</p>
           </div>
           <button class="icon-button mobile-only sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú"><img src="/icons/x.svg" alt=""></button>
@@ -190,7 +191,7 @@
       <main class="reader" id="message-reader" tabindex="-1" aria-label="Lectura del mensaje">
         <div class="reader-mobile-bar mobile-only">
           <button class="text-button" id="reader-back" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Mensajes</button>
-          <span class="reader-mobile-title">Relead Mail</span>
+          <span class="reader-mobile-title">Relnets Mail</span>
         </div>
         <div class="reader-content" id="reader-content">
           <section class="reader-placeholder" aria-labelledby="reader-placeholder-title">
@@ -342,6 +343,6 @@
     </dialog>
 
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <noscript>Necesitas activar JavaScript para usar Relead Mail.</noscript>
+    <noscript>Necesitas activar JavaScript para usar Relnets Mail.</noscript>
   </body>
 </html>

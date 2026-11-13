@@ -4,7 +4,7 @@ const PASSWORD_HASH_BYTES = 32;
 const PASSWORD_SALT_BYTES = 16;
 const BASE32_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 256;
 
 export interface PasswordRecord {

@@ -18,7 +18,8 @@
     "check": "npm run types && npm run typecheck && npm run check:ui && npm run test && npm run check:secrets",
     "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
     "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote",
-    "admin:create": "node scripts/create-admin.mjs"
+    "admin:create": "node scripts/create-admin.mjs",
+    "admin:recover": "node scripts/recover-admin.mjs"
   },
   "dependencies": {
     "postal-mime": "^2.4.3"

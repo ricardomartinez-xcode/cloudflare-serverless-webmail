@@ -17,7 +17,10 @@
   },
   "vars": {
     "MAIL_DOMAIN": "relnets.com",
-    "MAIL_DOMAINS": "relnets.com,relead.com.mx",
+    "MAIL_DOMAINS": "relnets.com",
+    "OIDC_ENABLED": "false",
+    "OIDC_ISSUER": "https://sso.relnets.com/realms/relnets-mail",
+    "OIDC_CLIENT_ID": "relnets-mail-web",
     "DEFAULT_FROM": "mail@relnets.com",
     "ENVIRONMENT": "production",
     "AUTH_SESSION_TTL_SECONDS": "604800",

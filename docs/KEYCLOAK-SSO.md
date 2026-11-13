@@ -39,3 +39,18 @@ No borrar R2 sin una política de retención verificada. Cloudflare Email Routin
 - Confirmar que `https://sso.relnets.com/realms/relnets-mail/.well-known/openid-configuration` responde 200 tras crear realm.
 - Verificar que usuario deshabilitado y correo `@relead.com.mx` no pueden entrar.
 - Validar que los administradores actuales `@relnets.com` siguen conservando sus permisos y se puede recuperar el acceso.
+
+## Recuperación inmediata del administrador nativo
+
+Mientras SSO siga sin provisionar, la cuenta **ya existente** `ricardomtz@relnets.com` (login `admin`) está activa, pero puede estar inaccesible por pérdida de contraseña. No habilitar usuarios retirados `@relead.com.mx` ni conceder roles nuevos para recuperar acceso.
+
+Desde una terminal confiable con Wrangler autenticado en la cuenta propietaria de D1:
+
+```bash
+npm ci
+npm run admin:recover -- --remote --email ricardomtz@relnets.com --confirm ricardomtz@relnets.com
+```
+
+Este comando verifica existencia y rol admin activo, emite un enlace de recuperación irrepetible que caduca en 15 minutos, almacena solo su hash y audita la solicitud. La URL debe abrirse exclusivamente en un navegador controlado por la persona titular; nunca enviarla por chats, commits ni logs compartidos. El formulario de recuperación existente revoca sesiones previas. A continuación iniciar sesión en `https://mail.relnets.com` y comprobar `Administración > Usuarios`.
+
+No se han emitido ni consumido tokens al preparar este repositorio.

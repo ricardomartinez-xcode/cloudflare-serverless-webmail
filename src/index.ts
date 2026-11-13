@@ -8,6 +8,7 @@ import {
   requireCsrf
 } from "./auth";
 import { handleAdminRequest } from "./admin";
+import { handleOidcRequest, oidcAvailable } from "./oidc";
 import {
   deleteMessage,
   getAttachment,
@@ -125,7 +126,8 @@ async function handleFetch(
         enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
         siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
       },
-      password: { minLength: 6, maxLength: 256 },
+      password: { minLength: 12, maxLength: 256 },
+      sso: { enabled: oidcAvailable(env), provider: "Relnets Keycloak" },
       mailDomains: mailDomains(env),
       brand: "Mail RelNets"
     });

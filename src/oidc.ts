@@ -138,7 +138,8 @@ async function verifyIdToken(idToken: string, c: NonNullable<ReturnType<typeof c
     "jwk", signingKey, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
   );
   const signed = new TextEncoder().encode(parts[0] + "." + parts[1]);
-  if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeBase64url(parts[2]), signed)) {
+  const signature = new Uint8Array(decodeBase64url(parts[2]));
+  if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature.buffer, signed)) {
     throw new HttpError(401, "Invalid identity signature", "oidc_signature_invalid");
   }
   return claims;

@@ -841,3 +841,10 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
     ).bind(nowValue, thirtyDaysAgo)
   ]);
 }
+
+/** Create a regular revocable webmail session after a verified OIDC login. */
+export async function establishOidcSession(request: Request, env: Env, userId: string): Promise<{ cookie: string }> {
+  const session = await createSession(request, env, userId);
+  await writeAudit(env, userId, "auth.oidc_login_succeeded", "session", session.id, {}, session.ipHash);
+  return { cookie: buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)) };
+}

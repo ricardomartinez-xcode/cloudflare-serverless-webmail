@@ -1,4 +1,4 @@
-# Relead Mail · Cloudflare Serverless Webmail
+# Relnets Mail · Cloudflare Serverless Webmail
 
 Webmail privado para `relead.com.mx` ejecutado en Cloudflare Workers, D1, R2, Email Routing y Email Service. Incluye autenticación nativa, sesiones persistentes, usuarios, buzones, membresías y panel administrativo. No requiere Cloudflare Access y no implementa IMAP ni POP3.
 

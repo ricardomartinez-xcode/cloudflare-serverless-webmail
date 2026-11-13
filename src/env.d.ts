@@ -2,6 +2,8 @@ export {};
 
 declare global {
   interface Env {
+    /** Confidential OIDC client secret; never store in wrangler.jsonc. */
+    OIDC_CLIENT_SECRET?: string;
     /** Secret: high-entropy key used for keyed, non-reversible security identifiers. */
     AUTH_ENCRYPTION_KEY?: string;
     /** Secret: required only when Turnstile login protection is enabled. */

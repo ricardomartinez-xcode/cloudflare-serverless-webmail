@@ -73,7 +73,7 @@ if (result.error) fail(result.error.message);
 if (result.status !== 0) process.exit(result.status || 1);
 
 const defaultBase = flags.has("remote")
-  ? "https://mail.relead.com.mx"
+  ? "https://mail.relnets.com"
   : "http://localhost:8787";
 let baseUrl;
 try {

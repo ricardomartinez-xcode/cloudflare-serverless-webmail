@@ -829,6 +829,7 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
   await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare("DELETE FROM login_attempts WHERE created_at < ?").bind(thirtyDaysAgo),
+    env.WEBMAIL_DB.prepare("DELETE FROM oidc_auth_requests WHERE expires_at < ?").bind(nowValue),
     env.WEBMAIL_DB.prepare(
       `DELETE FROM sessions
        WHERE (expires_at < ? OR revoked_at IS NOT NULL)

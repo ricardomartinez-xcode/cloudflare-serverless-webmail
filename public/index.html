@@ -3,16 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#111b30">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mail-relnets.css?v=20261130b">
-    <link rel="stylesheet" href="/hosting.css?v=20261130b">
-    <script src="/app.js?v=20261130b" defer></script>
-    <script src="/mail-relnets.js?v=20261130b" defer></script>
-    <script src="/hosting.js?v=20261130b" defer></script>
+    <link rel="stylesheet" href="/hosting.css?v=20261130c">
+    <script src="/app.js?v=20261130c" defer></script>
+    <script src="/hosting.js?v=20261130c" defer></script>
   </head>
   <body>
     <a class="skip-link" id="skip-link" href="#auth-main">Saltar al contenido</a>
@@ -23,7 +21,7 @@
 
     <main class="boot-view" id="boot-view" aria-label="Iniciando Relnets Mail">
       <div class="boot-card" role="status">
-        <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+        <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
         <div>
           <strong>Relnets Mail</strong>
           <p>Verificando sesión segura…</p>
@@ -36,7 +34,7 @@
       <aside class="hosting-intro" aria-label="Relnets Mail"><div class="hosting-brand"><img src="/brand/relnets-mark.png" alt="" width="48" height="48"><span>RELNETS <small>MAIL</small></span></div><p class="hosting-kicker">CORREO PROFESIONAL</p><h2>Tu correo.<br>Tu dominio.</h2><p>Un espacio para gestionar tus mensajes, buzones y cuentas con acceso independiente.</p><div class="hosting-features"><span>Correo de dominio propio</span><span>Buzones y permisos centralizados</span><span>Recuperación de cuenta segura</span></div><footer>Relnets Digital Solutions</footer></aside>
       <section class="auth-card" id="auth-main" aria-labelledby="auth-title">
         <header class="auth-brand">
-          <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+          <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
           <div>
             <p class="eyebrow">Relnets Mail</p>
             <h1 id="auth-title" tabindex="-1">Iniciar sesión</h1>
@@ -115,11 +113,12 @@
     <div class="app-shell" id="app-shell" data-mobile-view="list" hidden>
       <aside class="sidebar" id="sidebar" aria-label="Navegación del correo">
         <div class="brand-block">
-          <div class="brand-mark" aria-hidden="true"><img src="/icons/mail.svg" alt=""></div>
+          <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
           <div>
             <p class="brand-name">Relnets Mail</p>
             <p class="brand-subtitle">Correo profesional</p>
           </div>
+          <button class="icon-button desktop-collapse" id="desktop-collapse" type="button" title="Contraer navegación" aria-label="Contraer navegación"><img src="/icons/menu.svg" alt=""></button>
           <button class="icon-button mobile-only sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú"><img src="/icons/x.svg" alt=""></button>
         </div>
 
@@ -134,6 +133,7 @@
           Redactar
         </button>
 
+        <details class="nav-group" open><summary>Carpetas</summary>
         <nav class="folder-nav" aria-label="Carpetas">
           <button class="folder-button is-active" type="button" data-folder="inbox" aria-current="page">
             <span class="folder-label"><img class="folder-icon" src="/icons/inbox.svg" alt=""> Recibidos</span>
@@ -147,7 +147,7 @@
             <span class="folder-label"><img class="folder-icon" src="/icons/trash-2.svg" alt=""> Papelera</span>
             <span class="folder-count" id="count-trash" aria-label="Mensajes en papelera">—</span>
           </button>
-        </nav>
+        </nav></details>
 
         <div class="sidebar-spacer"></div>
         <div class="account-card">
@@ -157,12 +157,12 @@
             <span id="account-email">Sesión nativa</span>
           </div>
         </div>
-        <div class="account-actions">
-          <button class="text-button" id="admin-button" type="button" hidden>Panel de administración</button>
+        <button class="secondary-button admin-entry" id="admin-button" type="button" hidden>Administración</button>
+        <details class="nav-group account-group"><summary>Mi cuenta</summary><div class="account-actions">
           <button class="text-button" id="change-password-button" type="button">Cambiar contraseña</button>
           <button class="text-button" id="logout-all-button" type="button">Cerrar todas</button>
-          <button class="text-button" id="logout-button" type="button">Salir</button>
-        </div>
+          <button class="text-button" id="logout-button" type="button">Cerrar sesión</button>
+        </div></details>
         <p class="privacy-note">Conexión HTTPS · Sesión protegida</p>
       </aside>
 
@@ -213,10 +213,10 @@
       <section class="admin-view" id="admin-view" aria-labelledby="admin-title" hidden>
         <div class="admin-list-pane">
           <header class="admin-header">
-            <button class="text-button" id="admin-back-button" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Correo</button>
+            <div class="admin-topbar"><button class="icon-button admin-menu" id="admin-menu-button" type="button" aria-label="Abrir navegación" aria-controls="sidebar" aria-expanded="false"><img src="/icons/menu.svg" alt=""></button><button class="text-button" id="admin-back-button" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Correo</button></div>
             <p class="eyebrow">Relnets Mail Hosting</p>
             <h1 id="admin-title" tabindex="-1">Panel de administración</h1>
-            <div class="hosting-admin-summary" id="hosting-admin-summary" aria-label="Resumen de alojamiento"></div>
+            <details class="hosting-overview" open><summary>Resumen del servicio</summary><div class="hosting-admin-summary" id="hosting-admin-summary" aria-label="Resumen de alojamiento"></div></details>
             <div class="admin-tabs" aria-label="Secciones administrativas">
               <button class="admin-tab is-active" id="admin-users-tab" type="button" data-admin-tab="users" aria-pressed="true">Usuarios</button>
               <button class="admin-tab" id="admin-mailboxes-tab" type="button" data-admin-tab="mailboxes" aria-pressed="false">Buzones</button>
@@ -227,6 +227,7 @@
               <span class="sr-only">Buscar recursos</span>
               <input id="admin-search" type="search" autocomplete="off" placeholder="Buscar usuarios">
             </label>
+            <label class="admin-status-filter" id="admin-status-filter"><span>Estado</span><select id="admin-status-select"><option value="all">Todos</option><option value="active">Activos</option><option value="disabled">Deshabilitados</option><option value="pending">Pendientes</option><option value="failed">Con error</option></select></label>
             <div class="admin-create-actions">
               <button class="primary-button" id="admin-create-button" type="button">Crear usuario</button>
               <button class="secondary-button" id="admin-combined-create-button" type="button">Usuario + buzón</button>
@@ -350,6 +351,7 @@
       </div>
     </dialog>
 
+    <dialog class="compact-dialog delete-dialog" id="delete-dialog" aria-labelledby="delete-title"><form id="delete-form" class="composer-form"><header class="composer-header"><h2 id="delete-title">Eliminar recurso</h2></header><div class="composer-fields"><p id="delete-description"></p><label class="auth-field"><span id="delete-label">Confirma el nombre</span><input id="delete-confirmation" autocomplete="off" spellcheck="false" required></label><p class="form-error" id="delete-error" role="alert" hidden></p></div><footer class="composer-footer"><button class="secondary-button" id="delete-cancel" type="button">Cancelar</button><button class="danger-button" id="delete-submit" type="submit" disabled>Eliminar</button></footer></form></dialog>
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
     <noscript>Necesitas activar JavaScript para usar Relnets Mail.</noscript>
   </body>

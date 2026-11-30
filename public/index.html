@@ -8,9 +8,9 @@
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/hosting.css?v=20261130c">
-    <script src="/app.js?v=20261130c" defer></script>
-    <script src="/hosting.js?v=20261130c" defer></script>
+    <link rel="stylesheet" href="/hosting.css?v=20261130d">
+    <script src="/app.js?v=20261130d" defer></script>
+    <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
     <a class="skip-link" id="skip-link" href="#auth-main">Saltar al contenido</a>
@@ -143,6 +143,7 @@
             <span class="folder-label"><img class="folder-icon" src="/icons/send.svg" alt=""> Enviados</span>
             <span class="folder-count" id="count-sent" aria-label="Mensajes enviados">—</span>
           </button>
+          <button class="folder-button" type="button" data-folder="spam"><span class="folder-label"><img class="folder-icon" src="/icons/circle-alert.svg" alt=""> Spam</span><span class="folder-count" id="count-spam">—</span></button>
           <button class="folder-button" type="button" data-folder="trash">
             <span class="folder-label"><img class="folder-icon" src="/icons/trash-2.svg" alt=""> Papelera</span>
             <span class="folder-count" id="count-trash" aria-label="Mensajes en papelera">—</span>
@@ -187,6 +188,17 @@
           </label>
         </header>
 
+        <div class="message-bulk" id="message-bulk" aria-label="Acciones de mensajes">
+          <div class="bulk-top"><label class="bulk-select-all" title="Seleccionar mensajes cargados"><input id="bulk-all" type="checkbox" aria-label="Seleccionar mensajes cargados"><span>Seleccionar</span></label><span id="bulk-count" aria-live="polite"></span><button class="text-button bulk-clear" id="bulk-clear" type="button" hidden>Cancelar</button></div>
+          <div class="bulk-actions" id="bulk-actions" hidden>
+            <button type="button" class="secondary-button bulk-action" data-bulk="read" title="Marcar como leídos"><img src="/icons/circle-check.svg" alt=""><span>Leído</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="unread" title="Marcar como no leídos"><img src="/icons/mail.svg" alt=""><span>No leído</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="spam"><img src="/icons/circle-alert.svg" alt=""><span>Spam</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="notspam" hidden><img src="/icons/inbox.svg" alt=""><span>No es spam</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="trash"><img src="/icons/trash-2.svg" alt=""><span>Papelera</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="restore" hidden><img src="/icons/undo-2.svg" alt=""><span>Restaurar</span></button>
+          </div>
+        </div>
         <div class="list-status" id="list-status" role="status" aria-live="polite"></div>
         <ul class="message-list" id="message-list" aria-label="Mensajes" aria-busy="true"></ul>
 

@@ -7,6 +7,7 @@
   const folders = {
     inbox: { label: "Recibidos", emptyTitle: "Tu bandeja está al día", emptyText: "Los mensajes nuevos aparecerán aquí." },
     sent: { label: "Enviados", emptyTitle: "Todavía no hay enviados", emptyText: "Los correos que envíes aparecerán aquí." },
+    spam: { label: "Spam", emptyTitle: "No hay spam", emptyText: "Los mensajes que marques como spam aparecerán aquí." },
     trash: { label: "Papelera", emptyTitle: "La papelera está vacía", emptyText: "Los mensajes eliminados aparecerán aquí." }
   };
 
@@ -140,10 +141,12 @@
     query: "",
     messages: [],
     resultTotal: null,
+    bulkIds: new Set(),
+    bulkBusy: false,
     selectedId: null,
     selectedMessage: null,
     nextCursor: null,
-    counts: { inbox: null, sent: null, trash: null },
+    counts: { inbox: null, sent: null, trash: null, spam: null },
     listController: null,
     readerController: null,
     searchTimer: null,
@@ -223,6 +226,7 @@
       receivedAt: String(message.receivedAt || message.received_at || message.createdAt || ""),
       isRead: Boolean(message.isRead ?? message.is_read),
       isDeleted: Boolean(message.isDeleted ?? message.is_deleted),
+      isSpam: Boolean(message.isSpam ?? message.is_spam),
       deliveryStatus: String(message.deliveryStatus || message.delivery_status || ""),
       deliveryError: String(message.deliveryError || message.delivery_error || ""),
       hasHtml: Boolean(message.hasHtml ?? message.has_html ?? message.hasHtmlAlternative),
@@ -624,6 +628,81 @@
     else card.removeAttribute("aria-current");
   }
 
+  function canBulk() {
+    const mailbox = activeMailbox();
+    return Boolean(mailbox && mailbox.status === "active" && mailbox.role !== "readonly");
+  }
+
+  function syncBulk() {
+    const bar = byId("message-bulk");
+    bar.hidden = !canBulk();
+    const selected = state.bulkIds.size;
+    const loaded = state.messages.length;
+    const all = byId("bulk-all");
+    all.checked = loaded > 0 && selected === loaded;
+    all.indeterminate = selected > 0 && selected < loaded;
+    all.disabled = !loaded || state.bulkBusy || state.loadingList;
+    byId("bulk-count").textContent = selected ? `${selected} seleccionados` : "";
+    byId("bulk-clear").hidden = !selected;
+    byId("bulk-clear").disabled = state.bulkBusy;
+    byId("bulk-actions").hidden = !selected;
+    for (const button of document.querySelectorAll("[data-bulk]")) {
+      const action = button.dataset.bulk;
+      button.hidden = (action === "spam" && state.folder !== "inbox") ||
+        (action === "notspam" && state.folder !== "spam") ||
+        (action === "restore" && state.folder !== "trash") ||
+        (action === "trash" && state.folder === "trash");
+      button.disabled = state.bulkBusy || state.loadingList;
+    }
+    for (const input of elements.list.querySelectorAll(".message-check")) {
+      input.checked = state.bulkIds.has(input.dataset.id);
+      input.disabled = state.bulkBusy || state.loadingList;
+      input.closest(".message-list-item").classList.toggle("is-checked", input.checked);
+    }
+  }
+
+  function clearBulk() { state.bulkIds.clear(); syncBulk(); }
+
+  function toggleBulkId(id, checked) {
+    if (!canBulk() || state.bulkBusy) return;
+    if (checked && state.bulkIds.size >= 500) showToast("Puedes seleccionar hasta 500 mensajes por operación.", true);
+    else if (checked) state.bulkIds.add(id);
+    else state.bulkIds.delete(id);
+    syncBulk();
+  }
+
+  async function applyBulk(action) {
+    const mailbox = activeMailbox();
+    if (!canBulk() || state.bulkBusy || !state.bulkIds.size) return;
+    const ids = [...state.bulkIds], folder = state.folder, query = state.query;
+    state.bulkBusy = true; syncBulk();
+    try {
+      const result = await apiFetch("/api/messages/bulk", {method:"POST",body:JSON.stringify({mailboxId:mailbox.id,ids,action})});
+      const labels = {read:"marcados como leídos", unread:"marcados como no leídos",trash:"movidos a la papelera",restore:"restaurados",spam:"movidos a Spam",notspam:"devueltos a Recibidos"};
+      showToast(`${result.updated} mensajes ${labels[action]}.`);
+      if (activeMailbox()?.id === mailbox.id && state.folder === folder && state.query === query) {
+        clearBulk();
+        if (ids.includes(state.selectedId)) {
+          if (state.readerController) state.readerController.abort();
+          state.selectedId = null; state.selectedMessage = null; showReaderPlaceholder();
+          setMobileView("list");
+        }
+        await loadMessages();
+      }
+    } catch(error) { showToast(friendlyError(error,"No pudimos actualizar la selección."),true); }
+    finally { state.bulkBusy = false; syncBulk(); }
+  }
+
+  byId("bulk-all").addEventListener("change", event => {
+    if (event.target.checked) {
+      state.bulkIds = new Set(state.messages.slice(0,500).map(message => message.id));
+      if (state.messages.length > 500) showToast("Se seleccionaron los primeros 500 mensajes.");
+    } else state.bulkIds.clear();
+    syncBulk();
+  });
+  byId("bulk-clear").addEventListener("click", clearBulk);
+  document.querySelectorAll("[data-bulk]").forEach(button => button.addEventListener("click", () => applyBulk(button.dataset.bulk)));
+
   function createMessageCard(message) {
     const item = createElement("li", "message-list-item");
     const card = createElement("button", "message-card");
@@ -641,6 +720,15 @@
     const snippet = createElement("span", "message-snippet", message.snippet || "Sin vista previa");
     append(card, sender, date, subject, snippet, createDeliveryPill(message.deliveryStatus));
     card.addEventListener("click", () => selectMessage(message.id));
+    if (canBulk()) {
+      const label = createElement("label","message-check-wrap");
+      const check = document.createElement("input"); check.type = "checkbox"; check.className = "message-check";
+      check.dataset.id = message.id; check.setAttribute("aria-label", `Seleccionar: ${message.subject}`);
+      check.checked = state.bulkIds.has(message.id); check.disabled = state.bulkBusy;
+      check.addEventListener("change", () => toggleBulkId(message.id,check.checked));
+      label.append(check); item.append(label);
+      item.classList.toggle("is-checked",check.checked);
+    }
     item.append(card);
     return item;
   }
@@ -649,6 +737,9 @@
     elements.list.replaceChildren();
     elements.list.setAttribute("aria-busy", "false");
     elements.listStatus.textContent = "";
+    const currentIds = new Set(state.messages.map(message => message.id));
+    for (const id of state.bulkIds) if (!currentIds.has(id)) state.bulkIds.delete(id);
+    syncBulk();
 
     if (!state.messages.length) {
       const config = folders[state.folder];
@@ -661,6 +752,7 @@
     const fragment = document.createDocumentFragment();
     state.messages.forEach((message) => fragment.append(createMessageCard(message)));
     elements.list.append(fragment);
+    syncBulk();
     elements.pagination.hidden = !state.nextCursor;
     elements.loadMore.disabled = false;
     elements.loadMore.textContent = "Cargar más";
@@ -680,6 +772,7 @@
 
   async function loadMessages(options) {
     const appendResults = Boolean(options && options.append);
+    if (!appendResults) clearBulk();
     const mailbox = activeMailbox();
     if (!mailbox || mailbox.status !== "active") {
       state.messages = [];
@@ -690,6 +783,7 @@
         false
       );
       updateFolderSummary();
+      syncBulk();
       return;
     }
     if (!navigator.onLine) {
@@ -701,6 +795,7 @@
     state.listController = controller;
     state.loadingList = !appendResults;
     state.loadingMore = appendResults;
+    syncBulk();
 
     if (appendResults) {
       elements.loadMore.disabled = true;
@@ -744,9 +839,12 @@
         renderState("No se pudieron cargar", message, true);
       }
     } finally {
-      if (state.listController === controller) state.listController = null;
-      state.loadingList = false;
-      state.loadingMore = false;
+      if (state.listController === controller) {
+        state.listController = null;
+        state.loadingList = false;
+        state.loadingMore = false;
+        syncBulk();
+      }
     }
   }
 
@@ -1026,7 +1124,7 @@
       await patchMessage(message.id, { isDeleted: !restoring });
       state.messages = state.messages.filter((item) => item.id !== message.id);
       incrementCount(state.folder, -1);
-      if (restoring) incrementCount(message.direction === "outbound" ? "sent" : "inbox", 1);
+      if (restoring) incrementCount(message.isSpam ? "spam" : message.direction === "outbound" ? "sent" : "inbox", 1);
       else incrementCount("trash", 1);
       state.selectedId = null;
       state.selectedMessage = null;
@@ -1050,6 +1148,7 @@
     if (!folders[folder]) return;
     if (state.section === "admin") closeAdmin();
     const fromNavigation = elements.shell.dataset.mobileView === "nav";
+    clearBulk();
     state.folder = folder;
     state.query = "";
     state.resultTotal = null;
@@ -1392,7 +1491,7 @@
       state.messages = [];
       state.selectedId = null;
       state.selectedMessage = null;
-      state.counts = { inbox: null, sent: null, trash: null };
+      state.counts = { inbox: null, sent: null, trash: null, spam: null };
       renderCounts();
       showReaderPlaceholder();
       await loadMessages();
@@ -2108,12 +2207,13 @@
   });
   elements.requiredLogout.addEventListener("click", () => logout(false));
   elements.mailboxSelect.addEventListener("change", () => {
+    clearBulk();
     state.activeMailboxId = elements.mailboxSelect.value || null;
     if (state.activeMailboxId) sessionStorage.setItem("relead.activeMailboxId", state.activeMailboxId);
     state.messages = [];
     state.selectedId = null;
     state.selectedMessage = null;
-    state.counts = { inbox: null, sent: null, trash: null };
+    state.counts = { inbox: null, sent: null, trash: null, spam: null };
     renderCounts();
     updateMailboxUi();
     showReaderPlaceholder();
@@ -2196,6 +2296,7 @@
   elements.search.addEventListener("input", () => {
     window.clearTimeout(state.searchTimer);
     state.searchTimer = window.setTimeout(() => {
+      clearBulk();
       state.query = elements.search.value.trim();
       state.resultTotal = null;
       state.nextCursor = null;

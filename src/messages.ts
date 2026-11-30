@@ -10,12 +10,13 @@ import {
   safeFilename
 } from "./utils";
 
-type Folder = "inbox" | "sent" | "trash";
+type Folder = "inbox" | "sent" | "trash" | "spam";
 
 interface CountsRow {
   inbox: number;
   sent: number;
   trash: number;
+  spam: number;
   unread: number;
 }
 
@@ -59,7 +60,7 @@ export async function listMessages(
   );
 
   const folder = (url.searchParams.get("folder") || "inbox") as Folder;
-  if (!["inbox", "sent", "trash"].includes(folder)) {
+  if (!["inbox", "sent", "trash", "spam"].includes(folder)) {
     return json({ error: "Invalid folder" }, 400);
   }
 
@@ -72,8 +73,8 @@ export async function listMessages(
   if (folder === "trash") {
     conditions.push("is_deleted = 1");
   } else {
-    conditions.push("is_deleted = 0", "direction = ?");
-    bindings.push(folder === "inbox" ? "inbound" : "outbound");
+    conditions.push("is_deleted = 0", "is_spam = ?", "direction = ?");
+    bindings.push(folder === "spam" ? 1 : 0, folder === "sent" ? "outbound" : "inbound");
   }
 
   if (search) {
@@ -97,7 +98,7 @@ export async function listMessages(
   const result = await env.WEBMAIL_DB.prepare(
     `SELECT id, mailbox_id, mailbox, direction, sender, reply_to, to_json, cc_json, bcc_json,
             subject, snippet, message_id, client_request_id, received_at,
-            raw_size, recipient_count, attachment_count, is_read, is_deleted,
+            raw_size, recipient_count, attachment_count, is_read, is_deleted, is_spam,
             deleted_at, delivery_status, delivery_error, body_truncated
      FROM messages
      WHERE ${conditions.join(" AND ")}
@@ -113,10 +114,11 @@ export async function listMessages(
   ).bind(...countBindings).first<{ total: number }>();
   const counts = await env.WEBMAIL_DB.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 THEN 1 ELSE 0 END), 0) AS inbox,
-       COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 THEN 1 ELSE 0 END), 0) AS sent,
+       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 THEN 1 ELSE 0 END), 0) AS inbox,
+       COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 AND is_spam = 0 THEN 1 ELSE 0 END), 0) AS sent,
+       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 1 THEN 1 ELSE 0 END), 0) AS spam,
        COALESCE(SUM(CASE WHEN is_deleted = 1 THEN 1 ELSE 0 END), 0) AS trash,
-       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
+       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
      FROM messages WHERE mailbox_id = ?`
   ).bind(mailbox.id).first<CountsRow>();
 
@@ -127,7 +129,7 @@ export async function listMessages(
     query: search,
     messages: page.map(messageDto),
     totalCount: total?.total ?? 0,
-    counts: counts ?? { inbox: 0, sent: 0, trash: 0, unread: 0 },
+    counts: counts ?? { inbox: 0, sent: 0, trash: 0, spam: 0, unread: 0 },
     nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null
   });
 }
@@ -184,6 +186,42 @@ export async function getMessage(
       disposition: attachment.disposition
     }))
   });
+}
+
+// All selected IDs must belong to the same authorized mailbox; no partial cross-mailbox changes.
+export async function bulkUpdateMessages(request: Request, env: Env, principal: Principal): Promise<Response> {
+  let body: { mailboxId?: unknown; ids?: unknown; action?: unknown };
+  try { body = await request.json(); } catch { throw new HttpError(400, "JSON inválido"); }
+  if (!body || typeof body.mailboxId !== "string" || !isUuid(body.mailboxId) ||
+      !Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 500 ||
+      !body.ids.every(id => typeof id === "string" && isUuid(id))) {
+    throw new HttpError(400, "Selecciona entre 1 y 500 mensajes válidos", "invalid_selection");
+  }
+  const ids = [...new Set<string>(body.ids)];
+  const mailbox = await requireMailboxRole(env, principal, body.mailboxId, ["owner", "member"]);
+  const actions: Record<string, {sql:string; args:unknown[]; condition:string}> = {
+    read: {sql:"is_read=1",args:[],condition:"1=1"},
+    unread: {sql:"is_read=0",args:[],condition:"1=1"},
+    trash: {sql:"is_deleted=1, deleted_at=COALESCE(deleted_at,?)",args:[new Date().toISOString()],condition:"is_deleted=0"},
+    restore: {sql:"is_deleted=0, deleted_at=NULL",args:[],condition:"is_deleted=1"},
+    spam: {sql:"is_spam=1",args:[],condition:"direction='inbound' AND is_deleted=0 AND is_spam=0"},
+    notspam: {sql:"is_spam=0",args:[],condition:"direction='inbound' AND is_deleted=0 AND is_spam=1"}
+  };
+  if (typeof body.action !== "string" || !Object.hasOwn(actions, body.action)) throw new HttpError(400, "Acción inválida");
+  const {sql,args,condition} = actions[body.action];
+  const encoded = JSON.stringify(ids);
+  // One statement validates the entire selection and current membership at write time.
+  const result = await env.WEBMAIL_DB.prepare(`UPDATE messages SET ${sql}
+    WHERE mailbox_id=? AND id IN (SELECT value FROM json_each(?)) AND (${condition})
+    AND (SELECT count(*) FROM messages WHERE mailbox_id=? AND id IN (SELECT value FROM json_each(?)) AND (${condition}))=?
+    AND EXISTS (SELECT 1 FROM mailbox_members mm JOIN users u ON u.id=mm.user_id
+      JOIN mailboxes m ON m.id=mm.mailbox_id JOIN mailbox_provisioning p ON p.mailbox_id=m.id
+      WHERE mm.mailbox_id=messages.mailbox_id AND mm.user_id=? AND mm.role IN ('owner','member')
+      AND u.status='active' AND m.status='active' AND m.deleted_at IS NULL
+      AND p.provider='cloudflare_email_routing' AND p.status='active')`)
+    .bind(...args,mailbox.id,encoded,mailbox.id,encoded,ids.length,principal.user.id).run();
+  if (result.meta.changes !== ids.length) throw new HttpError(409, "La selección cambió o contiene mensajes no disponibles. Actualiza la lista.", "selection_conflict");
+  return json({ok:true, updated:result.meta.changes});
 }
 
 export async function updateMessage(

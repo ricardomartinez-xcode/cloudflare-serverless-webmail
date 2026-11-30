@@ -1689,6 +1689,14 @@
         ? payload.users || []
         : state.adminTab === "mailboxes" ? payload.mailboxes || [] : payload.audit || [];
       renderAdminRecords();
+      const summaryNode = document.getElementById("hosting-admin-summary");
+      if (summaryNode) {
+        try {
+          const {summary} = await apiFetch("/api/admin/summary");
+          summaryNode.replaceChildren();
+          for (const [label,value] of [["Usuarios activos",summary.activeUsers],["Buzones activos",summary.activeMailboxes],["Deshabilitados",summary.disabledUsers+summary.disabledMailboxes],["Mensajes históricos",summary.archivedMessages]]) summaryNode.append(detailStat(label, value));
+        } catch (_) { summaryNode.textContent = "Resumen no disponible"; }
+      }
     } catch (error) {
       elements.adminList.replaceChildren();
       elements.adminListStatus.textContent = friendlyError(error, "No pudimos cargar la administración.");
@@ -1797,6 +1805,15 @@
         } catch (error) { showToast(friendlyError(error, "No pudimos cambiar el estado."), true); }
       }, record.status !== "disabled")
     );
+    if (record.status === "disabled") row.append(detailButton("Eliminar usuario", async () => {
+      const confirmation = window.prompt(`Eliminar ${record.login} quitará sus credenciales y membresías. Escribe ${record.login} para confirmar.`);
+      if (confirmation !== record.login) return;
+      try {
+        await adminMutation(`/api/admin/users/${record.id}`, "DELETE", { confirmation });
+        state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list";
+        showToast("Usuario eliminado.");
+      } catch (error) { showToast(friendlyError(error, "No pudimos eliminar el usuario."), true); }
+    }, true));
     append(actions, createElement("h3", null, "Acciones sensibles"), row);
     append(detail, mobileBack, heading, facts, permissions, actions);
     elements.adminDetail.replaceChildren(detail);
@@ -1888,6 +1905,15 @@
         } catch (error) { showToast(friendlyError(error, "No pudimos reintentar."), true); }
       }));
     }
+    if (record.status === "disabled" && record.routing_status === "disabled" && record.routing_mode === "catch_all" && !record.external_rule_id) row.append(detailButton("Eliminar buzón", async () => {
+      const confirmation = window.prompt(`Se eliminará el buzón, pero se conservará su correo histórico sin acceso desde otros buzones. Escribe ${record.address} para confirmar.`);
+      if (confirmation !== record.address) return;
+      try {
+        const result = await adminMutation(`/api/admin/mailboxes/${record.id}`, "DELETE", { confirmation });
+        state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list";
+        showToast(`Buzón eliminado. ${result.archivedMessages || 0} mensajes conservados.`);
+      } catch (error) { showToast(friendlyError(error, "No pudimos eliminar el buzón."), true); }
+    }, true));
     append(actions, createElement("h3", null, "Configuración"), row);
     append(detail, mobileBack, heading, metrics, membershipSection, actions);
     elements.adminDetail.replaceChildren(detail);

@@ -108,6 +108,43 @@ describe("administrative users and mailboxes", () => {
     fetchSpy.mockRestore();
   });
 
+  it("assigns a standalone mailbox owner and deletes only after disabling it, preserving history", async () => {
+    const response = await request("/api/admin/mailboxes", "POST", {localPart:"delete-test"});
+    const data = await response!.json<{mailbox:{id:string,address:string}}>();
+    const {id,address}=data.mailbox;
+    const owner = await env.WEBMAIL_DB.prepare("SELECT role FROM mailbox_members WHERE mailbox_id=? AND user_id=?").bind(id,admin.user.id).first<{role:string}>();
+    expect(owner?.role).toBe("owner");
+    await expect(request(`/api/admin/mailboxes/${id}`,"DELETE",{confirmation:address})).rejects.toMatchObject({status:409});
+    await request(`/api/admin/mailboxes/${id}`,"PATCH",{status:"disabled"});
+    await expect(request(`/api/admin/mailboxes/${id}`,"DELETE",{confirmation:"wrong"})).rejects.toMatchObject({status:400});
+    const messageId=crypto.randomUUID();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,delivery_status) VALUES(?,?,?,'inbound','test@example.com','test@example.com','test-body',?,'received')`).bind(messageId,id,address,new Date().toISOString()).run();
+    try {
+      const deleted=await request(`/api/admin/mailboxes/${id}`,"DELETE",{confirmation:address});
+      expect(deleted?.status).toBe(200);
+      await expect(deleted?.json()).resolves.toMatchObject({ok:true,archivedMessages:1});
+      expect(await env.WEBMAIL_DB.prepare("SELECT id FROM mailboxes WHERE id=?").bind(id).first()).toBeNull();
+      expect(await env.WEBMAIL_DB.prepare("SELECT mailbox_id,mailbox FROM messages WHERE id=?").bind(messageId).first()).toMatchObject({mailbox_id:null,mailbox:address});
+      const recreated=await request("/api/admin/mailboxes","POST",{localPart:"delete-test"});
+      expect(recreated?.status).toBe(201);
+      const summary=await request("/api/admin/summary");
+      expect(summary?.status).toBe(200);
+      const record=await summary?.json<{summary:{archivedMessages:number}}>();
+      expect(record?.summary.archivedMessages).toBeGreaterThan(0);
+    } finally {await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(messageId).run();}
+  });
+
+  it("allows deletion of a disabled user only with confirmation and protects active users", async () => {
+    await expect(request(`/api/admin/users/${admin.user.id}`,"DELETE",{confirmation:"admin"})).rejects.toMatchObject({status:409});
+    const id=crypto.randomUUID(), now=new Date().toISOString();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO users(id,login,email,display_name,global_role,status,must_change_password,created_at,updated_at) VALUES(?,'delete-user','delete-user@example.com','Delete','user','disabled',0,?,?)`).bind(id,now,now).run();
+    await expect(request(`/api/admin/users/${id}`,"DELETE",{confirmation:"wrong"})).rejects.toMatchObject({status:400});
+    const deleted=await request(`/api/admin/users/${id}`,"DELETE",{confirmation:"delete-user"});
+    expect(deleted?.status).toBe(200);
+    expect(await env.WEBMAIL_DB.prepare("SELECT id FROM users WHERE id=?").bind(id).first()).toBeNull();
+    expect(await env.WEBMAIL_DB.prepare("SELECT action FROM audit_logs WHERE resource_id=?").bind(id).first()).toMatchObject({action:"admin.user_deleted"});
+  });
+
   it("creates user, mailbox, owner membership, setup link, and idempotent saga result", async () => {
     const key = "combined-create-request-0001";
     const payload = {

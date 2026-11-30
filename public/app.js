@@ -383,7 +383,7 @@
     state.section = "mail";
     if (state.listController) state.listController.abort();
     if (state.readerController) state.readerController.abort();
-    for (const dialog of [elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog]) {
+    for (const dialog of [elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
@@ -465,11 +465,12 @@
     const compact = tabletQuery.matches;
     const mobile = mobileQuery.matches;
     const navigationOpen = compact && view === "nav";
-    elements.sidebar.inert = compact && !navigationOpen;
+    const collapsed = !compact && elements.shell.dataset.navCollapsed === "true";
+    elements.sidebar.inert = (compact && !navigationOpen) || collapsed;
     elements.messageColumn.inert = navigationOpen || (mobile && view !== "list");
     elements.reader.inert = navigationOpen || (mobile && view !== "reader");
     elements.adminView.inert = navigationOpen;
-    elements.menuButton.setAttribute("aria-expanded", String(navigationOpen));
+    for (const button of [elements.menuButton, byId("admin-menu-button")]) button.setAttribute("aria-expanded", String(compact ? navigationOpen : !collapsed));
     elements.navBackdrop.hidden = !navigationOpen;
   }
 
@@ -480,6 +481,7 @@
   }
 
   function openNavigation() {
+    if (!tabletQuery.matches) { elements.shell.dataset.navCollapsed = "false"; syncResponsivePanels(); requestAnimationFrame(() => byId("desktop-collapse").focus()); return; }
     state.navReturnFocus = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : elements.menuButton;
@@ -1587,13 +1589,18 @@
   function setAdminTab(tab) {
     state.adminTab = tab;
     state.adminSelectedId = null;
+    state.adminRecords = [];
+    elements.adminList.replaceChildren();
+    elements.adminView.dataset.mobileView = "list";
     document.querySelectorAll("[data-admin-tab]").forEach((button) => {
       const active = button.dataset.adminTab === tab;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     });
     elements.adminSearch.value = "";
-    elements.adminSearch.hidden = tab === "audit";
+    elements.adminSearch.closest("label").hidden = tab === "audit";
+    byId("admin-status-filter").hidden = tab === "audit";
+    byId("admin-status-select").value = "all";
     elements.adminSearch.placeholder = tab === "users" ? "Buscar usuarios" : "Buscar buzones";
     elements.adminCreate.hidden = tab === "audit";
     elements.adminCombinedCreate.hidden = tab === "audit";
@@ -1647,14 +1654,16 @@
 
   function renderAdminRecords() {
     elements.adminList.replaceChildren();
-    elements.adminListStatus.textContent = `${state.adminRecords.length} ${state.adminRecords.length === 1 ? "registro" : "registros"}`;
-    if (!state.adminRecords.length) {
+    const status = byId("admin-status-select").value;
+    const visible = state.adminRecords.filter(record => state.adminTab === "audit" || status === "all" || record.status === status);
+    elements.adminListStatus.textContent = `${visible.length} de ${state.adminRecords.length} registros`;
+    if (!visible.length) {
       const empty = createElement("div", "empty-state");
       append(empty, createElement("h2", null, "Sin resultados"), createElement("p", null, "No hay registros para mostrar."));
       elements.adminList.append(empty);
       return;
     }
-    for (const record of state.adminRecords) {
+    for (const record of visible) {
       const button = createElement("button", `admin-record${record.id === state.adminSelectedId ? " is-selected" : ""}`);
       button.type = "button";
       const primary = createElement("span", "admin-record-primary");
@@ -1670,38 +1679,52 @@
       }
       append(button, primary, meta);
       button.addEventListener("click", () => selectAdminRecord(record.id));
-      elements.adminList.append(button);
+      const item = createElement("div", "admin-list-item");
+      item.append(button);
+      if (canDeleteRecord(record, state.adminTab)) {
+        const remove = detailButton("Eliminar", () => openDeleteDialog(record, state.adminTab), true);
+        remove.classList.add("admin-quick-delete");
+        remove.setAttribute("aria-label", `Eliminar ${state.adminTab === "users" ? record.login : record.address}`);
+        item.append(remove);
+      }
+      elements.adminList.append(item);
     }
   }
 
+  let adminLoadSequence = 0;
   async function loadAdminRecords() {
+    const sequence = ++adminLoadSequence;
+    const tab = state.adminTab;
     elements.adminListStatus.textContent = "Cargando…";
     elements.adminList.setAttribute("aria-busy", "true");
     try {
       const query = elements.adminSearch.value.trim();
-      const path = state.adminTab === "users"
+      const path = tab === "users"
         ? `/api/admin/users?q=${encodeURIComponent(query)}`
-        : state.adminTab === "mailboxes"
+        : tab === "mailboxes"
           ? `/api/admin/mailboxes?q=${encodeURIComponent(query)}`
           : "/api/admin/audit?limit=100";
       const payload = await apiFetch(path);
-      state.adminRecords = state.adminTab === "users"
+      if (sequence !== adminLoadSequence || tab !== state.adminTab) return;
+      state.adminRecords = tab === "users"
         ? payload.users || []
-        : state.adminTab === "mailboxes" ? payload.mailboxes || [] : payload.audit || [];
+        : tab === "mailboxes" ? payload.mailboxes || [] : payload.audit || [];
       renderAdminRecords();
       const summaryNode = document.getElementById("hosting-admin-summary");
       if (summaryNode) {
         try {
           const {summary} = await apiFetch("/api/admin/summary");
+          if (sequence !== adminLoadSequence) return;
           summaryNode.replaceChildren();
           for (const [label,value] of [["Usuarios activos",summary.activeUsers],["Buzones activos",summary.activeMailboxes],["Deshabilitados",summary.disabledUsers+summary.disabledMailboxes],["Mensajes históricos",summary.archivedMessages]]) summaryNode.append(detailStat(label, value));
-        } catch (_) { summaryNode.textContent = "Resumen no disponible"; }
+        } catch (_) { if (sequence === adminLoadSequence) summaryNode.textContent = "Resumen no disponible"; }
       }
     } catch (error) {
+      if (sequence !== adminLoadSequence) return;
       elements.adminList.replaceChildren();
       elements.adminListStatus.textContent = friendlyError(error, "No pudimos cargar la administración.");
     } finally {
-      elements.adminList.setAttribute("aria-busy", "false");
+      if (sequence === adminLoadSequence) elements.adminList.setAttribute("aria-busy", "false");
     }
   }
 
@@ -1725,8 +1748,46 @@
       body: JSON.stringify(body || {})
     });
     await loadAdminRecords();
+    if (method !== "DELETE" && state.adminSelectedId && state.adminRecords.some(item => item.id === state.adminSelectedId)) selectAdminRecord(state.adminSelectedId);
     return result;
   }
+
+  function canDeleteRecord(record, tab) {
+    return record.status === "disabled" && (tab === "users" || (tab === "mailboxes" && record.routing_status === "disabled" && record.routing_mode === "catch_all" && !record.external_rule_id));
+  }
+  let deleteTarget = null;
+  function openDeleteDialog(record, tab) {
+    if (!canDeleteRecord(record, tab)) return;
+    const name = tab === "users" ? record.login : record.address;
+    deleteTarget = {id:record.id,tab,name};
+    byId("delete-title").textContent = tab === "users" ? "Eliminar usuario" : "Eliminar buzón";
+    byId("delete-description").textContent = tab === "users" ? "Se eliminarán las credenciales y membresías. Los buzones activos deben conservar un propietario." : "Se eliminará el buzón. Su correo histórico se conservará separado y no se transferirá a un nuevo buzón.";
+    byId("delete-label").textContent = `Escribe ${name} para confirmar`;
+    byId("delete-confirmation").value = "";
+    byId("delete-error").hidden = true;
+    byId("delete-submit").disabled = true;
+    byId("delete-form").setAttribute("aria-busy", "false");
+    byId("delete-dialog").showModal();
+    byId("delete-confirmation").focus();
+  }
+  byId("delete-confirmation").addEventListener("input", () => { byId("delete-submit").disabled = !deleteTarget || byId("delete-confirmation").value !== deleteTarget.name; });
+  byId("delete-cancel").addEventListener("click", () => byId("delete-dialog").close());
+  byId("delete-dialog").addEventListener("cancel", event => { if (byId("delete-form").getAttribute("aria-busy") === "true") event.preventDefault(); });
+  byId("delete-dialog").addEventListener("close", () => { deleteTarget = null; });
+  byId("delete-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const target = deleteTarget;
+    if (!target || byId("delete-confirmation").value !== target.name || byId("delete-form").getAttribute("aria-busy") === "true") return;
+    setFormBusy(byId("delete-form"), true);
+    try {
+      const result = await adminMutation(`/api/admin/${target.tab}/${target.id}`, "DELETE", {confirmation:target.name});
+      byId("delete-dialog").close();
+      state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list"; renderAdminRecords();
+      showToast(target.tab === "users" ? "Usuario eliminado." : `Buzón eliminado. ${result.archivedMessages || 0} mensajes conservados.`);
+      byId("admin-status-select").focus();
+    } catch (error) { byId("delete-error").textContent = friendlyError(error, "No se pudo eliminar el recurso."); byId("delete-error").hidden = false; }
+    finally { setFormBusy(byId("delete-form"), false); byId("delete-submit").disabled = !deleteTarget || byId("delete-confirmation").value !== deleteTarget.name; }
+  });
 
   function showSensitive(title, value, help) {
     elements.sensitiveTitle.textContent = title;
@@ -1805,15 +1866,7 @@
         } catch (error) { showToast(friendlyError(error, "No pudimos cambiar el estado."), true); }
       }, record.status !== "disabled")
     );
-    if (record.status === "disabled") row.append(detailButton("Eliminar usuario", async () => {
-      const confirmation = window.prompt(`Eliminar ${record.login} quitará sus credenciales y membresías. Escribe ${record.login} para confirmar.`);
-      if (confirmation !== record.login) return;
-      try {
-        await adminMutation(`/api/admin/users/${record.id}`, "DELETE", { confirmation });
-        state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list";
-        showToast("Usuario eliminado.");
-      } catch (error) { showToast(friendlyError(error, "No pudimos eliminar el usuario."), true); }
-    }, true));
+    if (canDeleteRecord(record, "users")) row.append(detailButton("Eliminar usuario", () => openDeleteDialog(record, "users"), true));
     append(actions, createElement("h3", null, "Acciones sensibles"), row);
     append(detail, mobileBack, heading, facts, permissions, actions);
     elements.adminDetail.replaceChildren(detail);
@@ -1905,17 +1958,10 @@
         } catch (error) { showToast(friendlyError(error, "No pudimos reintentar."), true); }
       }));
     }
-    if (record.status === "disabled" && record.routing_status === "disabled" && record.routing_mode === "catch_all" && !record.external_rule_id) row.append(detailButton("Eliminar buzón", async () => {
-      const confirmation = window.prompt(`Se eliminará el buzón, pero se conservará su correo histórico sin acceso desde otros buzones. Escribe ${record.address} para confirmar.`);
-      if (confirmation !== record.address) return;
-      try {
-        const result = await adminMutation(`/api/admin/mailboxes/${record.id}`, "DELETE", { confirmation });
-        state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list";
-        showToast(`Buzón eliminado. ${result.archivedMessages || 0} mensajes conservados.`);
-      } catch (error) { showToast(friendlyError(error, "No pudimos eliminar el buzón."), true); }
-    }, true));
+    if (canDeleteRecord(record, "mailboxes")) row.append(detailButton("Eliminar buzón", () => openDeleteDialog(record, "mailboxes"), true));
     append(actions, createElement("h3", null, "Configuración"), row);
     append(detail, mobileBack, heading, metrics, membershipSection, actions);
+    if (state.adminTab !== "mailboxes" || state.adminSelectedId !== record.id) return;
     elements.adminDetail.replaceChildren(detail);
     requestAnimationFrame(() => title.focus());
   }
@@ -1991,8 +2037,8 @@
     } else if (mode === "mailbox") {
       elements.adminDialogTitle.textContent = "Crear buzón";
       elements.adminDialogContent.append(
-        adminField("Dirección antes de @relead.com.mx", "localPart", "text"),
-        adminField("Plus addressing", "plusAddressing", "select", [
+        adminField("Dirección antes de @relnets.com", "localPart", "text"),
+        adminField("Subdirecciones (+alias)", "plusAddressing", "select", [
           { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
         ])
       );
@@ -2000,8 +2046,8 @@
       elements.adminDialogTitle.textContent = "Crear usuario y buzón";
       elements.adminDialogContent.append(
         ...userFields(),
-        adminField("Dirección antes de @relead.com.mx", "localPart", "text"),
-        adminField("Plus addressing", "plusAddressing", "select", [
+        adminField("Dirección antes de @relnets.com", "localPart", "text"),
+        adminField("Subdirecciones (+alias)", "plusAddressing", "select", [
           { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
         ])
       );
@@ -2165,6 +2211,9 @@
   });
   elements.loadMore.addEventListener("click", () => loadMessages({ append: true }));
   elements.menuButton.addEventListener("click", openNavigation);
+  byId("admin-menu-button").addEventListener("click", openNavigation);
+  byId("desktop-collapse").addEventListener("click", () => { elements.shell.dataset.navCollapsed = "true"; syncResponsivePanels(); requestAnimationFrame(() => (state.section === "admin" ? byId("admin-menu-button") : elements.menuButton).focus()); });
+  byId("admin-status-select").addEventListener("change", () => { state.adminSelectedId = null; renderAdminPlaceholder(); elements.adminView.dataset.mobileView = "list"; renderAdminRecords(); });
   elements.sidebarClose.addEventListener("click", () => closeNavigation(true));
   elements.navBackdrop.addEventListener("click", () => closeNavigation(true));
   elements.readerBack.addEventListener("click", () => {

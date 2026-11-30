@@ -10,6 +10,7 @@ import {
 import { handleAdminRequest } from "./admin";
 import { handleOidcRequest, oidcAvailable } from "./oidc";
 import {
+  bulkUpdateMessages,
   deleteMessage,
   getAttachment,
   getMessage,
@@ -165,6 +166,11 @@ async function handleFetch(
       request.method === "POST"
     ) {
       return sendMessage(request, env, principal, ctx);
+    }
+
+    if (url.pathname === "/api/messages/bulk" && request.method === "POST") {
+      if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({error:"application/json is required"},415);
+      return bulkUpdateMessages(request, env, principal);
     }
 
     const messageMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)$/i);

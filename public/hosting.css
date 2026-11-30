@@ -18,3 +18,22 @@ html,body{max-width:100%;min-width:0} body{font-size:15px} button,a,input,select
 [hidden]{display:none!important}
 
 @media(max-height:540px){.auth-view:not([hidden]){place-items:start center}.hosting-auth-layout{min-height:0}.hosting-auth-layout .auth-card{padding:20px}.hosting-intro{padding:24px}.hosting-kicker{margin-top:20px}.hosting-intro footer{padding-top:16px}}
+
+/* Message-list actions only; keep the existing workspace proportions. */
+.message-bulk{flex:0 0 auto;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface);min-width:0}
+.bulk-top{display:flex;align-items:center;gap:8px;min-height:36px;flex-wrap:wrap}
+.bulk-select-all{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 3px;color:var(--text-secondary);font-size:12px;font-weight:650;cursor:pointer}
+.bulk-select-all input,.message-check{width:17px;height:17px;margin:0;accent-color:var(--accent);cursor:pointer;flex-shrink:0}
+#bulk-count{font-size:12px;color:var(--accent-hover);font-weight:650;flex:1;min-width:0}
+.bulk-clear{font-size:12px;min-height:36px;padding:0 7px;margin-left:auto}
+.bulk-actions{display:flex;gap:5px;flex-wrap:wrap;padding:3px 0 5px}
+.bulk-action{font-size:11px;min-height:36px;gap:5px;padding:0 7px;flex:1 1 auto;white-space:nowrap}
+.bulk-action img{width:15px;height:15px;flex:0 0 15px}
+.message-list-item{display:flex;min-width:0;align-items:stretch;background:var(--surface);border-bottom:1px solid var(--border)}
+.message-list-item .message-card{flex:1;min-width:0;border-bottom:0;padding-left:8px}
+.message-list-item .message-card:before{left:1px;width:4px;height:4px;top:18px}
+.message-check-wrap{display:flex;flex:0 0 34px;align-items:center;justify-content:center;cursor:pointer}
+.message-list-item.is-checked,.message-list-item.is-checked .message-card{background:#e9efff}
+.message-list-item .message-check:focus-visible,.bulk-select-all input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+#folder-title:focus:not(:focus-visible){outline:none}
+@media(max-width:680px){.message-check-wrap{flex-basis:42px}.bulk-select-all,.bulk-clear,.bulk-action{min-height:40px}.bulk-actions{gap:4px}.bulk-action{padding:0 6px}.message-check,.bulk-select-all input{width:19px;height:19px}}

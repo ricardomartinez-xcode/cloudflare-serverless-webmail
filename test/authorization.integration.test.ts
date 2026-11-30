@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { requireMailboxRole, resolveActiveRecipient } from "../src/authorization";
-import { listMessages } from "../src/messages";
+import { listMessages, bulkUpdateMessages } from "../src/messages";
 import type { MailboxRole, Principal } from "../src/types";
 
 const firstMailbox = "ae3c7a10-2de1-4aac-8a6e-7202130e6101";
@@ -123,5 +123,38 @@ describe("catch-all recipient resolution", () => {
     await env.WEBMAIL_DB.prepare("UPDATE mailboxes SET status = 'disabled' WHERE id = ?")
       .bind(firstMailbox).run();
     await expect(resolveActiveRecipient(env, "recalc@relead.com.mx")).resolves.toBeNull();
+  });
+});
+
+describe("bulk message actions", () => {
+  it("moves and restores multiple messages, validates all IDs, and denies readonly users", async () => {
+    const owner = await insertUser("bulk-owner"), reader = await insertUser("bulk-reader");
+    await membership(owner, firstMailbox, "owner");
+    await membership(reader, firstMailbox, "readonly");
+    const ids: string[] = [crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
+    for (const [i,id] of ids.entries()) {
+      await env.WEBMAIL_DB.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,delivery_status)
+        VALUES(?,?,?,'inbound','test@example.com','test@example.com','test-body',?,'received')`)
+        .bind(id,i===2?secondMailbox:firstMailbox,i===2?"other@example.com":"recalc@relead.com.mx",new Date().toISOString()).run();
+    }
+    const run = (action:string, selection=ids.slice(0,2), user=owner) => bulkUpdateMessages(new Request("https://mail.relnets.com/api/messages/bulk",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mailboxId:firstMailbox,ids:selection,action})}),env,principal(user));
+    const list = async (folder:string) => (await listMessages(new Request(`https://mail.relnets.com/api/messages?mailboxId=${firstMailbox}&folder=${folder}`),env,principal(owner))).json<{messages:{id:string,isRead:boolean,isSpam:boolean}[],counts:{spam:number}}>();
+    try {
+      await expect(run("read",[ids[0],ids[2]])).rejects.toMatchObject({status:409});
+      expect((await list("inbox")).messages.filter(m=>ids.includes(m.id)).every(m=>!m.isRead)).toBe(true);
+      await expect(run("spam",ids.slice(0,2),reader)).rejects.toMatchObject({status:403});
+      expect((await run("read")).status).toBe(200);
+      expect((await list("inbox")).messages.filter(m=>ids.includes(m.id)).every(m=>m.isRead)).toBe(true);
+      expect((await run("unread")).status).toBe(200);
+      expect((await run("spam")).status).toBe(200);
+      expect((await list("inbox")).messages.some(m=>ids.includes(m.id))).toBe(false);
+      expect((await list("spam")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
+      expect((await run("trash")).status).toBe(200);
+      expect((await list("trash")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
+      expect((await run("restore")).status).toBe(200);
+      expect((await list("spam")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
+      expect((await run("notspam")).status).toBe(200);
+      expect((await list("inbox")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
+    } finally { for (const id of ids) await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(id).run(); }
   });
 });

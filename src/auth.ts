@@ -463,7 +463,7 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
   if (!eligible || !user) {
     const outcome = temporarilyLocked || rateBlocked ? "blocked" : "failed";
     await recordLoginAttempt(env, accountHash, ipHash, outcome);
-    if (user && !passwordValid && user.status === "active") {
+    if (user && !passwordValid && user.status === "active" && !temporarilyLocked && !rateBlocked && challengeValid) {
       const failures = user.failed_login_count + 1;
       const lockSeconds = failures >= 5 ? Math.min(3600, 300 * (2 ** Math.min(4, failures - 5))) : 0;
       await env.WEBMAIL_DB.prepare(
@@ -477,7 +477,8 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
     }
     await writeAudit(env, null, "auth.login_failed", "user", user?.id || null, {
       accountHash,
-      outcome
+      outcome,
+      reason: rateBlocked ? "rate_limit" : temporarilyLocked ? "temporary_lock" : !user ? "unknown_identifier" : user.status !== "active" ? "inactive_account" : !challengeValid ? "challenge_failed" : "invalid_password"
     }, ipHash);
     await uniformDelay(Math.max(accountAttempts, Math.min(ipAttempts, 10)));
     return loginFailure();

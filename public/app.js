@@ -387,10 +387,10 @@
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
-    setAuthPanel("login", "Iniciar sesión", "Accede con tu correo o nombre de usuario.");
+    setAuthPanel("login", "Iniciar sesión", "Usa el usuario o correo asociado a tu cuenta de acceso.");
     setAuthMessage(message || "");
     elements.loginPassword.value = "";
-    document.title = "Relead Mail · Iniciar sesión";
+    document.title = "Relnets Mail · Iniciar sesión";
   }
 
   function showSetup(token) {
@@ -400,14 +400,14 @@
     showAuthView();
     setAuthPanel("setup", "Configurar cuenta", "Elige tu nombre visible y una frase de contraseña segura.");
     setAuthMessage("");
-    document.title = "Relead Mail · Configurar cuenta";
+    document.title = "Relnets Mail · Configurar cuenta";
   }
 
   function showRequiredPassword() {
     showAuthView();
     setAuthPanel("password-change", "Actualiza tu contraseña", "Un administrador solicitó cambiar tu contraseña antes de continuar.");
     setAuthMessage("");
-    document.title = "Relead Mail · Cambiar contraseña";
+    document.title = "Relnets Mail · Cambiar contraseña";
   }
 
   function showMailView() {
@@ -1386,7 +1386,7 @@
       elements.accountEmail.textContent = state.session.user.email;
       elements.adminButton.hidden = state.session.user.globalRole !== "admin";
       elements.presence.classList.add("is-online");
-      document.title = `Relead Mail · ${state.session.user.displayName || state.session.user.login}`;
+      document.title = `Relnets Mail · ${state.session.user.displayName || state.session.user.login}`;
       state.messages = [];
       state.selectedId = null;
       state.selectedMessage = null;
@@ -1423,7 +1423,7 @@
       await loadSession();
     } catch (error) {
       setAuthMessage(error instanceof ApiError && error.status === 401
-        ? "Credenciales inválidas o cuenta temporalmente bloqueada"
+        ? "No se pudo iniciar sesión. Revisa el usuario y la contraseña. Si hubo varios intentos, espera antes de volver a intentar o utiliza un código de recuperación."
         : friendlyError(error, "No pudimos iniciar sesión."));
       if (window.turnstile && typeof window.turnstile.reset === "function") window.turnstile.reset();
     } finally {
@@ -1480,7 +1480,7 @@
       showSetup(token);
     } catch (error) {
       setAuthMessage(error instanceof ApiError && error.status === 401
-        ? "Credenciales inválidas o cuenta temporalmente bloqueada"
+        ? "No se pudo iniciar sesión. Revisa el usuario y la contraseña. Si hubo varios intentos, espera antes de volver a intentar o utiliza un código de recuperación."
         : friendlyError(error, "No pudimos validar el código."));
     } finally {
       setFormBusy(elements.recoveryForm, false);

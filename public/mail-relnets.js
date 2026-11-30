@@ -2,7 +2,7 @@
 (() => {
   const BRAND = "Mail RelNets";
   const MARK = "/brand/relnets-mark.png";
-  let domains = ["relnets.com", "relead.com.mx"];
+  let domains = ["relnets.com"];
   const nativeFetch = window.fetch.bind(window);
 
   function setText(el, value) {
@@ -10,13 +10,13 @@
   }
 
   function brandUi() {
-    document.title = BRAND;
+    if (!document.title || /Relead Mail/.test(document.title)) document.title = BRAND;
     document.querySelectorAll(".brand-mark img, .placeholder-symbol img").forEach((img) => {
       if (img.getAttribute("src") !== MARK) img.setAttribute("src", MARK);
       if (img.getAttribute("alt") !== "RelNets") img.setAttribute("alt", "RelNets");
     });
     document.querySelectorAll(".brand-name").forEach((el) => setText(el, BRAND));
-    document.querySelectorAll(".brand-subtitle").forEach((el) => setText(el, "Secure Mail Workspace"));
+    document.querySelectorAll(".brand-subtitle").forEach((el) => setText(el, "Correo profesional"));
     document.querySelectorAll(".eyebrow").forEach((el) => {
       if (/relead mail/i.test(el.textContent || "")) setText(el, BRAND.toUpperCase());
     });

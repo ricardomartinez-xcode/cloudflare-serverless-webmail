@@ -141,11 +141,11 @@ export async function getMessage(
     "SELECT * FROM messages WHERE id = ?"
   ).bind(id).first<MessageRow>();
 
-  if (!row) return json({ error: "Not found" }, 404);
+  if (!row || !row.mailbox_id) return json({ error: "Not found" }, 404);
   await requireMailboxRole(
     env,
     principal,
-    row.mailbox_id || row.mailbox,
+    row.mailbox_id,
     ["owner", "member", "readonly"]
   );
 
@@ -196,8 +196,8 @@ export async function updateMessage(
     "SELECT mailbox_id, mailbox FROM messages WHERE id = ?"
   ).bind(id).first<{ mailbox_id: string | null; mailbox: string }>();
 
-  if (!row) return json({ error: "Not found" }, 404);
-  await requireMailboxRole(env, principal, row.mailbox_id || row.mailbox, ["owner", "member"]);
+  if (!row || !row.mailbox_id) return json({ error: "Not found" }, 404);
+  await requireMailboxRole(env, principal, row.mailbox_id, ["owner", "member"]);
 
   let body: { isRead?: unknown; isDeleted?: unknown };
   try {
@@ -237,8 +237,8 @@ export async function deleteMessage(
     "SELECT mailbox_id, mailbox FROM messages WHERE id = ?"
   ).bind(id).first<{ mailbox_id: string | null; mailbox: string }>();
 
-  if (!row) return json({ error: "Not found" }, 404);
-  await requireMailboxRole(env, principal, row.mailbox_id || row.mailbox, ["owner", "member"]);
+  if (!row || !row.mailbox_id) return json({ error: "Not found" }, 404);
+  await requireMailboxRole(env, principal, row.mailbox_id, ["owner", "member"]);
 
   await env.WEBMAIL_DB.prepare(
     "UPDATE messages SET is_deleted = 1, deleted_at = ? WHERE id = ?"
@@ -259,11 +259,11 @@ export async function getAttachment(
      WHERE a.id = ?`
   ).bind(id).first<AttachmentRow & { mailbox_id: string | null; mailbox: string }>();
 
-  if (!attachment) return json({ error: "Not found" }, 404);
+  if (!attachment || !attachment.mailbox_id) return json({ error: "Not found" }, 404);
   await requireMailboxRole(
     env,
     principal,
-    attachment.mailbox_id || attachment.mailbox,
+    attachment.mailbox_id,
     ["owner", "member", "readonly"]
   );
 

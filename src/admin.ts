@@ -185,6 +185,42 @@ async function updateUser(
   return json({ ok: true });
 }
 
+async function deleteDisabledUser(request: Request, env: Env, principal: Principal, userId: string): Promise<Response> {
+  await requireCsrf(request, principal);
+  const body = await readJsonObject<{ confirmation?: unknown }>(request);
+  const target = await env.WEBMAIL_DB.prepare("SELECT login, status FROM users WHERE id = ?").bind(userId).first<{login: string; status: string}>();
+  if (!target) throw new HttpError(404, "Usuario no encontrado", "user_not_found");
+  if (userId === principal.user.id || target.status !== "disabled") throw new HttpError(409, "Solo puedes eliminar usuarios deshabilitados distintos de tu propia cuenta", "user_delete_requires_disabled");
+  if (body.confirmation !== target.login) throw new HttpError(400, "Confirma el nombre de usuario", "confirmation_required");
+  // Check the predicate again inside the atomic D1 batch, including ownership.
+  const guard = `id = ? AND status = 'disabled' AND id != ? AND NOT EXISTS (
+    SELECT 1 FROM mailbox_members mm JOIN mailboxes m ON m.id = mm.mailbox_id
+    WHERE mm.user_id = users.id AND mm.role = 'owner' AND m.status = 'active' AND m.deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM mailbox_members other JOIN users u ON u.id = other.user_id
+      WHERE other.mailbox_id = m.id AND other.role = 'owner' AND u.status = 'active'))`;
+  const ipHash = await requestIpHash(request, env);
+  const result = await env.WEBMAIL_DB.batch([
+    env.WEBMAIL_DB.prepare(`INSERT INTO audit_logs(id,actor_user_id,action,resource_type,resource_id,metadata_json,ip_hash,created_at)
+      SELECT ?,?,'admin.user_deleted','user',id,json_object('login',login),?,? FROM users WHERE ${guard}`)
+      .bind(crypto.randomUUID(), principal.user.id, ipHash, now(), userId, principal.user.id),
+    env.WEBMAIL_DB.prepare(`DELETE FROM users WHERE ${guard}`).bind(userId, principal.user.id)
+  ]);
+  if (result[0].meta.changes !== 1) throw new HttpError(409, "El usuario cambió de estado o tiene un buzón activo sin otro propietario activo; reasigna el buzón primero", "user_delete_conflict");
+  return json({ ok: true });
+}
+
+async function hostingSummary(env: Env): Promise<Response> {
+  const summary = await env.WEBMAIL_DB.prepare(`SELECT
+    (SELECT count(*) FROM users WHERE status='active') AS activeUsers,
+    (SELECT count(*) FROM users WHERE status='disabled') AS disabledUsers,
+    (SELECT count(*) FROM mailboxes WHERE status='active' AND deleted_at IS NULL) AS activeMailboxes,
+    (SELECT count(*) FROM mailboxes WHERE status='disabled' AND deleted_at IS NULL) AS disabledMailboxes,
+    (SELECT count(*) FROM messages WHERE mailbox_id IS NOT NULL) AS linkedMessages,
+    (SELECT count(*) FROM messages WHERE mailbox_id IS NULL) AS archivedMessages,
+    (SELECT coalesce(sum(raw_size),0) FROM messages) AS approximateBytes`).first();
+  return json({ summary, domain: env.MAIL_DOMAIN, routingMode: routingMode(env) });
+}
+
 async function issueSetupLink(
   request: Request,
   env: Env,
@@ -265,7 +301,8 @@ async function insertMailboxRecords(
   mailboxId: string,
   localPart: string,
   plusAddressing: boolean,
-  actorUserId: string
+  actorUserId: string,
+  assignActorOwner = false
 ): Promise<string> {
   const address = `${localPart}@${env.MAIL_DOMAIN.trim().toLowerCase()}`;
   const timestamp = now();
@@ -280,7 +317,10 @@ async function insertMailboxRecords(
         `INSERT INTO mailbox_provisioning
           (id, mailbox_id, provider, mode, status, attempt_count, created_at, updated_at)
          VALUES (?, ?, 'cloudflare_email_routing', ?, 'pending', 0, ?, ?)`
-      ).bind(crypto.randomUUID(), mailboxId, routingMode(env), timestamp, timestamp)
+      ).bind(crypto.randomUUID(), mailboxId, routingMode(env), timestamp, timestamp),
+      ...(assignActorOwner ? [env.WEBMAIL_DB.prepare(
+        "INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES (?,?,'owner',?,?)"
+      ).bind(mailboxId, actorUserId, timestamp, timestamp)] : [])
     ]);
   } catch {
     throw new HttpError(409, "Ya existe un buzón con esa dirección", "mailbox_conflict");
@@ -297,7 +337,7 @@ async function createMailbox(request: Request, env: Env, principal: Principal): 
     throw new HttpError(400, "plusAddressing must be boolean", "invalid_plus_addressing");
   }
   const id = crypto.randomUUID();
-  const address = await insertMailboxRecords(env, id, localPart, plusAddressing, principal.user.id);
+  const address = await insertMailboxRecords(env, id, localPart, plusAddressing, principal.user.id, true);
   const provisioned = await provisionMailbox(env, id, address);
   const ipHash = await requestIpHash(request, env);
   await writeAudit(env, principal.user.id, "admin.mailbox_created", "mailbox", id, {
@@ -366,6 +406,30 @@ async function updateMailbox(
     plusAddressing: typeof body.plusAddressing === "boolean" ? body.plusAddressing : mailbox.plus_addressing === 1
   }, ipHash);
   return json({ ok: true, provisioning: result });
+}
+
+async function deleteDisabledMailbox(request: Request, env: Env, principal: Principal, mailboxId: string): Promise<Response> {
+  await requireCsrf(request, principal);
+  const body = await readJsonObject<{ confirmation?: unknown }>(request);
+  const mailbox = await mailboxRecord(env, mailboxId);
+  if (!mailbox) throw new HttpError(404, "Buzón no encontrado", "mailbox_not_found");
+  if (body.confirmation !== mailbox.address) throw new HttpError(400, "Confirma la dirección del buzón", "confirmation_required");
+  if (routingMode(env) !== "catch_all" || mailbox.external_rule_id || mailbox.status !== "disabled" || mailbox.routing_status !== "disabled") {
+    throw new HttpError(409, "Deshabilita primero el buzón y su enrutamiento. Los buzones con reglas externas requieren revisión manual", "mailbox_delete_requires_disabled");
+  }
+  const guard = `id = ? AND status = 'disabled' AND deleted_at IS NULL AND EXISTS (
+    SELECT 1 FROM mailbox_provisioning p WHERE p.mailbox_id = mailboxes.id AND p.provider = 'cloudflare_email_routing'
+    AND p.mode = 'catch_all' AND p.status = 'disabled' AND p.external_rule_id IS NULL)`;
+  const ipHash = await requestIpHash(request, env);
+  const result = await env.WEBMAIL_DB.batch([
+    env.WEBMAIL_DB.prepare(`INSERT INTO audit_logs(id,actor_user_id,action,resource_type,resource_id,metadata_json,ip_hash,created_at)
+      SELECT ?,?,'admin.mailbox_deleted','mailbox',id,json_object('address',address,'retainedMessages',(SELECT count(*) FROM messages WHERE mailbox_id=mailboxes.id)),?,? FROM mailboxes WHERE ${guard}`)
+      .bind(crypto.randomUUID(), principal.user.id, ipHash, now(), mailboxId),
+    env.WEBMAIL_DB.prepare(`UPDATE messages SET mailbox_id=NULL WHERE mailbox_id IN (SELECT id FROM mailboxes WHERE ${guard})`).bind(mailboxId),
+    env.WEBMAIL_DB.prepare(`DELETE FROM mailboxes WHERE ${guard}`).bind(mailboxId)
+  ]);
+  if (result[0].meta.changes !== 1) throw new HttpError(409, "El buzón cambió de estado; vuelve a consultar su configuración", "mailbox_delete_conflict");
+  return json({ ok: true, archivedMessages: result[1].meta.changes });
 }
 
 async function retryProvisioning(
@@ -577,6 +641,7 @@ export async function handleAdminRequest(
   if (!path.startsWith("/api/admin/")) return null;
   requireAdmin(principal);
 
+  if (path === "/api/admin/summary" && request.method === "GET") return hostingSummary(env);
   if (path === "/api/admin/users") {
     if (request.method === "GET") return listUsers(request, env);
     if (request.method === "POST") return createUser(request, env, principal);
@@ -594,6 +659,7 @@ export async function handleAdminRequest(
 
   const userMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]+)$/i);
   if (userMatch && request.method === "PATCH") return updateUser(request, env, principal, userMatch[1]);
+  if (userMatch && request.method === "DELETE") return deleteDisabledUser(request, env, principal, userMatch[1]);
   const setupMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]+)\/setup-link$/i);
   if (setupMatch && request.method === "POST") return issueSetupLink(request, env, principal, setupMatch[1]);
   const revokeMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]+)\/sessions\/revoke$/i);
@@ -602,6 +668,7 @@ export async function handleAdminRequest(
   if (codesMatch && request.method === "POST") return recoveryCodes(request, env, principal, codesMatch[1]);
 
   const mailboxMatch = path.match(/^\/api\/admin\/mailboxes\/([a-f0-9-]+)$/i);
+  if (mailboxMatch && request.method === "DELETE") return deleteDisabledMailbox(request, env, principal, mailboxMatch[1]);
   if (mailboxMatch && request.method === "PATCH") {
     return updateMailbox(request, env, principal, mailboxMatch[1]);
   }

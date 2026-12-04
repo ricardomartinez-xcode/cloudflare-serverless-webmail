@@ -17,7 +17,7 @@
   },
   "vars": {
     "MAIL_DOMAIN": "relnets.com",
-    "MAIL_DOMAINS": "relnets.com",
+    "MAIL_DOMAINS": "relnets.com,relead.com.mx",
     "OIDC_ENABLED": "false",
     "OIDC_ISSUER": "https://sso.relnets.com/realms/relnets-mail",
     "OIDC_CLIENT_ID": "relnets-mail-web",

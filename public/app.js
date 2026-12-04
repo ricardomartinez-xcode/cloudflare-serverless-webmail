@@ -2117,7 +2117,20 @@
     return label;
   }
 
-  function openAdminDialog(mode) {
+  async function openAdminDialog(mode) {
+    if (mode !== "user") {
+      try {
+        const config = await apiFetch("/api/auth/config");
+        const domains = Array.isArray(config?.mailDomains)
+          ? [...new Set(config.mailDomains.filter((domain) => typeof domain === "string" && /^[a-z0-9.-]+$/i.test(domain) && domain.includes(".")))]
+          : [];
+        if (!domains.length) throw new Error("No mail domains configured");
+        state.mailDomains = domains;
+      } catch (error) {
+        showToast(friendlyError(error, "No pudimos consultar los dominios disponibles. Intenta nuevamente."), true);
+        return;
+      }
+    }
     state.adminDialogMode = mode;
     state.adminDialogRequestId = uniqueId();
     elements.adminDialogContent.replaceChildren();
@@ -2136,7 +2149,9 @@
     } else if (mode === "mailbox") {
       elements.adminDialogTitle.textContent = "Crear buzón";
       elements.adminDialogContent.append(
-        adminField("Dirección antes de @relnets.com", "localPart", "text"),
+        adminField("Nombre del buzón (antes de @)", "localPart", "text"),
+        adminField("Dominio de correo", "domain", "select",
+          state.mailDomains.map((domain) => ({ label: `@${domain}`, value: domain }))),
         adminField("Subdirecciones (+alias)", "plusAddressing", "select", [
           { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
         ])
@@ -2145,7 +2160,9 @@
       elements.adminDialogTitle.textContent = "Crear usuario y buzón";
       elements.adminDialogContent.append(
         ...userFields(),
-        adminField("Dirección antes de @relnets.com", "localPart", "text"),
+        adminField("Nombre del buzón (antes de @)", "localPart", "text"),
+        adminField("Dominio de correo", "domain", "select",
+          state.mailDomains.map((domain) => ({ label: `@${domain}`, value: domain }))),
         adminField("Subdirecciones (+alias)", "plusAddressing", "select", [
           { label: "Habilitado", value: "true" }, { label: "Deshabilitado", value: "false" }
         ])

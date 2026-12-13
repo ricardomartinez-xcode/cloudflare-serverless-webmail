@@ -8,3 +8,9 @@
 
 ## Consumo
 Estimación incremental de servicios nuevos de USD 0 al mes. El navegador recibe dos scripts adicionales con caché privada. Sin IA, proxy, colas ni recursos nuevos. No se conoce la factura ni el consumo agregado. [Workers](https://developers.cloudflare.com/workers/platform/pricing/) Free publica 100 000 solicitudes diarias, Paid parte de USD 5 mensuales por cuenta. [D1](https://developers.cloudflare.com/d1/platform/pricing/) incluye 5 GB de almacenamiento y [R2 Standard](https://developers.cloudflare.com/r2/pricing/) 10 GB-mes en el nivel gratuito. Revisar operaciones, CPU, logs y uso total de la cuenta antes de estimar excedentes. Objetivos propuestos sin validar de 99.9% mensual, RPO 24 h y RTO 4 h.
+
+## Ensayo local aislado
+
+Ejecutar npm ci, npx playwright install --only-shell chromium y npm run test:staging desde la raíz. El script usa staging/wrangler.json en loopback, dominio mailbox.test, bindings simulados con acceso remoto desactivado, sin SEND_EMAIL ni crons. Crea dos estados efímeros y aplica las migraciones a cada uno. El ensayo de recuperación mantiene la copia sintética en memoria y comprueba hashes SHA-256, metadatos, claves foráneas y filas al restaurar. Se cierran los procesos y se eliminan los estados de prueba al finalizar. No desplegar esta configuración. El ensayo no incluye credenciales, usuarios recuperados, instantáneas reales, verificación de RPO/RTO o disponibilidad de la red del proveedor.
+
+La vista CID agrega hasta cuatro solicitudes de aplicación y lecturas de R2 por vista, además de las consultas de sesión y autorización D1. No se añadieron servicios. Revisar volúmenes de lectura y costos de CI antes de generalizar. Para retirar la vista CID antes del lanzamiento revertir 1a17e3d en una rama, recompilar y comprobar que el lector sigue bloqueando cargas remotas. No requiere revertir el esquema.

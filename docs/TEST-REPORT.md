@@ -14,3 +14,13 @@
 Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas específicas, CID, MIME extremo, rendimiento, entregabilidad y restauración. Sin mensajes enviados ni ataques a infraestructura externa.
 
 [CI de cc8d664](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49161479182) completó todos los pasos en 1 min 10 s, incluido Chromium.
+
+## Segunda entrega del PR 24
+
+| Prueba | Resultado local | Límite |
+|---|---|---|
+| npm test | 42/42 en siete archivos | Cuatro pruebas adicionales. El Worker recibió un MIME sintético dos veces, almacenó un mensaje y entregó el PNG a una sesión de solo lectura. Tras revocar membresía devolvió 403. |
+| Autorización y formatos | Anónimo 401, otro mensaje 404, usuario o administrador externo 403, contenido incoherente, tamaño incorrecto o disposición no válida 415 | Validación de firma y MIME para vista CID. PNG ejercitado de extremo a extremo en el Worker. |
+| Chromium en 390 y 1280 px | Dos imágenes decodificadas con un solo GET simulado. Sin tráfico externo. Se excluyeron CID ausentes, ambiguos, mal codificados y sobredimensionados | Red interceptada. La prueba de navegador es independiente del ensayo MIME. |
+| npm run test:staging | Migraciones en dos estados nuevos. Copia dañada rechazada. Dos filas y tres objetos verificados, incluidas referencias y metadatos. Sesión anónima denegada en tres rutas. Login visible y scripts cargados en ambas anchuras | Solo simulación local de un mensaje. Sin validación del respaldo de producción. |
+| typecheck, check:ui, check:secrets, deploy:dry-run | Correctos. Worker 241.68 KiB, gzip 55.07 KiB | Incremento de 0.65 KiB gzip frente a la primera entrega. No mide consumo en producción. |

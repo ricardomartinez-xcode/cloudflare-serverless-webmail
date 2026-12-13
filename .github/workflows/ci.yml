@@ -31,6 +31,8 @@ jobs:
         run: |
           npx playwright install --with-deps --only-shell chromium
           node scripts/test-reader.mjs
+      - name: Restore synthetic mail and smoke test the local Worker
+        run: npm run test:staging
       - name: Tests
         run: npm test
       - name: Check committed secrets

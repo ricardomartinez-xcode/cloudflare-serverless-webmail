@@ -19,7 +19,8 @@
     "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
     "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote",
     "admin:create": "node scripts/create-admin.mjs",
-    "admin:recover": "node scripts/recover-admin.mjs"
+    "admin:recover": "node scripts/recover-admin.mjs",
+    "test:staging": "node scripts/test-staging.mjs"
   },
   "dependencies": {
     "dompurify": "3.5.1",

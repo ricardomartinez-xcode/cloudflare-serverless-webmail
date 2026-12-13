@@ -1,0 +1,34 @@
+{
+  "name": "relnets-mail-local-only",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-07-16",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "MAIL_DOMAIN": "mailbox.test",
+    "MAIL_DOMAINS": "mailbox.test",
+    "EMAIL_ROUTING_MODE": "catch_all",
+    "AUTH_TURNSTILE_ENABLED": "false",
+    "OIDC_ENABLED": "false"
+  },
+  "d1_databases": [{
+    "binding": "WEBMAIL_DB",
+    "database_name": "synthetic-mail",
+    "database_id": "00000000-0000-4000-8000-000000000000",
+    "migrations_dir": "../migrations",
+    "remote": false
+  }],
+  "r2_buckets": [{
+    "binding": "MAIL_STORE",
+    "bucket_name": "synthetic-mail-store",
+    "remote": false
+  }]
+}

@@ -9,3 +9,9 @@ MX Cloudflare y SPF en ambos dominios, respuesta TXT para cf2024-1._domainkey en
 
 ## Hitos previstos, sin etiquetas de release
 1.0 reconciliar producción, respaldo y staging. 1.1 lector, enlaces, adjuntos y señales verificadas. 1.2 privacidad y excepciones. 1.3 productividad y accesibilidad. 1.4 Workers AI opcional sin herramientas. 1.5 MFA y diseño criptográfico revisado. 2.0 auditoría integral. Sin cambios de permisos, DNS, planes ni datos.
+
+## Entrega parcial de fases 1 y 2
+
+[PR 24](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/pull/24), rama security/reader-20261213. Sin merge, versión publicada ni migración. f3f4bd6 registra el inventario, d6e6967 reduce logs en src, 82d263e introduce public/reader.js, DOMPurify local, cambios de interfaz, lockfile y pruebas, cc8d664 mejora detección de imágenes ocultas y ajusta CI. Consultar [privacidad](PRIVACY.md), [matriz](TEST-REPORT.md), [amenazas](THREAT-MODEL.md) y [despliegue, costos y reversión](DEPLOYMENT.md).
+
+Al retomar, contrastar el artefacto de 5d2341f9 con main y revisar CI del último SHA. Crear staging sin bindings de producción antes de promover el cambio. Verificar la presentación de newsletters y la reducción de funcionalidad de enlaces a HTTPS. Priorizar avisos pendientes de desarrollo, adjuntos y validación de autenticación del remitente. El bloqueo por vista es conservador mientras no exista un proxy aprobado. No se han iniciado fases 3 a 9 como entregas independientes.

@@ -18,4 +18,8 @@ assert.ok(renderer.includes("pre.hidden = true"), "Los correos HTML deben oculta
 assert.ok(renderer.includes("frame.hidden = false"), "Los correos HTML deben mostrarse inicialmente como HTML seguro");
 assert.ok(renderer.includes('"Ver versión de texto"'), "La vista HTML debe conservar una opción para mostrar el texto alternativo");
 
+const workerSource = fs.readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+assert.ok(workerSource.includes("img-src 'self' https: data:"), "La CSP principal debe permitir las imágenes HTTPS del iframe srcdoc");
+assert.ok(workerSource.includes("script-src 'self' https://challenges.cloudflare.com"), "La CSP principal debe mantener la restricción de scripts");
+
 console.log("Email reader policy: OK");

@@ -29,6 +29,9 @@ try {
         <table><tr><td style="color:red;background-image:url(https://assets.test/bg)">Boletín</td></tr></table>
         <form><input type="password"></form><script>window.untrusted=true</script>
         <iframe src="https://assets.test/frame"></iframe>
+        <div style="display:none"><img src="https://assets.test/hidden"></div>
+        <img hidden src="https://assets.test/invisible">
+        <img style="opacity:0" src="https://assets.test/transparent">
         <img width="1" src="https://assets.test/tiny"><img src="https://assets.test/open.gif">
         <img src="https://assets.test/banner.png" onload="void 0">
         <a href="https://site.test/path?sig=A%2BB">https://other.test/</a><a href="http://insecure.test">Otro</a>`);

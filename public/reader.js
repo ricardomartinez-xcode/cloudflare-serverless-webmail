@@ -18,8 +18,7 @@ window.mailReader = (() => {
     } catch { return null; }
   }
 
-  function filterStyle(node) {
-    const style = node.style;
+  function filterStyle(node, style) {
     const allowed = [];
     for (const key of ["color", "background-color", "text-align", "font-weight", "font-style", "vertical-align"]) {
       const value = style.getPropertyValue(key);
@@ -42,6 +41,20 @@ window.mailReader = (() => {
     for (const field of root.querySelectorAll("input,textarea,select,button")) {
       field.replaceWith(" [Control desactivado] ");
     }
+    // Inline declarations may be ignored under the parent CSP. Inspect them
+    // on a detached element before removing hidden attributes and wrappers.
+    const invisible = new WeakSet();
+    const parser = root.ownerDocument.createElement("span").style;
+    for (const node of root.querySelectorAll("*")) {
+      parser.cssText = node.getAttribute("style") || "";
+      if (invisible.has(node.parentNode) || node.hasAttribute("hidden") ||
+          parser.display === "none" || parser.visibility === "hidden" || parser.opacity === "0" ||
+          ["width", "height"].some(key =>
+            [node.getAttribute(key), parser[key]].some(v => v && parseFloat(v) <= 2))) {
+        invisible.add(node);
+      }
+      if (node.hasAttribute("style")) filterStyle(node, parser);
+    }
     DOMPurify.sanitize(root, policy);
     const links = [];
     let mismatch = false;
@@ -52,10 +65,6 @@ window.mailReader = (() => {
       const href = node.getAttribute("href") || "";
       node.removeAttribute("src");
       node.removeAttribute("href");
-      const hidden = node.style.display === "none" || node.style.visibility === "hidden" ||
-        node.style.opacity === "0" || ["width","height"].some(key =>
-          [node.getAttribute(key), node.style[key]].some(v => v && parseFloat(v) <= 2));
-      if (node.hasAttribute("style")) filterStyle(node);
       if (node.localName === "a") {
         const url = destination(href);
         if (url && links.length < 100) {
@@ -69,7 +78,7 @@ window.mailReader = (() => {
       const url = destination(src);
       if (/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i.test(src)) {
         node.setAttribute("src", src);
-      } else if (url && !hidden && remote.length < 40 &&
+      } else if (url && !invisible.has(node) && remote.length < 40 &&
           !/(?:openpixel|track(?:ing)?[./_-]|pixel[./_-]|\/open[./?]|list-manage\.com\/track)/i.test(url.href)) {
         remote.push([node, url.href]);
       } else {

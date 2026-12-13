@@ -1014,18 +1014,9 @@
         if (!id) continue;
         const name = String(rawAttachment.filename || rawAttachment.name || "archivo");
         const size = Number(rawAttachment.byteSize ?? rawAttachment.byte_size ?? rawAttachment.size) || 0;
-        const link = createElement("a", "attachment-link");
-        link.href = `/api/attachments/${encodeURIComponent(id)}`;
-        link.download = name;
-        const icon = createElement("span", "attachment-icon");
-        icon.append(createIcon("download"));
-        const copy = createElement("span", "attachment-copy");
-        append(copy,
-          createElement("span", "attachment-name", name),
-          createElement("span", "attachment-meta", size ? `${formatBytes(size)} · Descargar · Sin análisis antivirus` : "Descargar · Sin análisis antivirus")
-        );
-        append(link, icon, copy);
-        grid.append(link);
+        grid.append(window.mailAttachments.card({
+          id, name, size, blockedReason: rawAttachment.blockedReason
+        }, createIcon("download"), formatBytes));
       }
       append(section, heading, grid);
       article.append(section);

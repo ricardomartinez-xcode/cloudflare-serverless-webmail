@@ -1,3 +1,5 @@
+import { createExecutionContext } from "cloudflare:test";
+import { sendMessage } from "../src/outbound";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { requireMailboxRole, resolveActiveRecipient } from "../src/authorization";
@@ -199,6 +201,36 @@ describe("message-scoped inline images", () => {
       await expect(getAttachment(id, env, principal(other, role), message)).rejects.toMatchObject({status:403});
       await expect(getAttachment(id, env, principal(other, role))).rejects.toMatchObject({status:403});
     }
+  });
+
+  it("rejects a disguised download without deleting the stored attachment", async () => {
+    const {id, reader, key} = await fixture();
+    const bytes = new Uint8Array(png.length);
+    bytes.set([77, 90]);
+    await env.MAIL_STORE.put(key, bytes);
+    const result = await getAttachment(id, env, reader);
+    expect(result.status).toBe(415);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    expect(result.headers.has("content-disposition")).toBe(false);
+    expect(await result.json()).toMatchObject({code:"attachment_blocked"});
+    expect((await env.MAIL_STORE.head(key))?.size).toBe(bytes.length);
+  });
+
+  it("blocks active files before creating an outbound message", async () => {
+    const user = await insertUser("send-policy");
+    await membership(user, firstMailbox, "owner");
+    const form = new FormData();
+    const requestId = crypto.randomUUID();
+    form.set("clientRequestId",requestId);
+    form.set("mailboxId",firstMailbox);
+    form.set("to","synthetic@example.test");
+    form.set("text","Synthetic");
+    form.set("attachments",new File(["text"],"document.pdf.exe"));
+    const request = new Request("https://mail.test/api/messages/send",{method:"POST",body:form});
+    const result = await sendMessage(request, env, principal(user), createExecutionContext());
+    expect(result.status).toBe(415);
+    expect(await result.json()).toMatchObject({code:"attachment_blocked"});
+    expect(await env.WEBMAIL_DB.prepare("SELECT id FROM messages WHERE client_request_id=?").bind(requestId).first()).toBeNull();
   });
 
   it("rejects mislabeled bytes, size drift, non-inline files and oversized previews", async () => {

@@ -50,6 +50,37 @@ try {
     assert.match(response.headers()["content-security-policy"], /object-src 'none'/);
     await page.locator("#login-identifier").waitFor({timeout:8000});
     assert.ok(await page.evaluate(() => window.DOMPurify?.isSupported && typeof window.mailReader?.mount === "function"));
+    const requested = [];
+    await page.route(origin + "/api/attachments/*", route => {
+      const id = route.request().url().split("/").pop();
+      requested.push(id);
+      if (id === "packed") return route.fulfill({contentType:"application/octet-stream",
+        headers:{"x-attachment-container":"archive"},body:"demo"});
+      if (id === "bad") return route.fulfill({status:415,json:{code:"attachment_blocked",error:"Tipo incoherente"}});
+      return route.fulfill({contentType:"application/octet-stream",body:"demo"});
+    });
+    await page.evaluate(() => {
+      const cards = document.createElement("section");
+      for (const [id, name, blockedReason] of [
+        ["blocked","document.pdf.exe","Doble extensión"], ["bad","image.png"], ["archive","file.zip"], ["ok","document.txt"], ["packed","other.bin"]
+      ]) {
+        cards.append(window.mailAttachments.card({id,name,blockedReason,size:4},document.createElement("span"),String));
+      }
+      document.body.replaceChildren(cards);
+    });
+    const cards = page.locator(".attachment-link");
+    assert.equal(await cards.nth(0).isDisabled(), true);
+    await cards.nth(2).click(); // dismiss archive prompt
+    assert.deepEqual(requested, []);
+    await cards.nth(1).click();
+    await page.getByText(/Tipo incoherente/).waitFor({timeout:5000});
+    assert.equal(await cards.nth(1).isDisabled(), true);
+    const [download] = await Promise.all([page.waitForEvent("download",{timeout:8000}),cards.nth(3).click()]);
+    assert.equal(download.suggestedFilename(), "document.txt");
+    assert.equal(readFileSync(await download.path(),"utf8"), "demo");
+    await cards.nth(4).click();
+    await page.getByText(/Descarga cancelada/).waitFor({timeout:5000});
+    assert.deepEqual(requested, ["bad","ok","packed"]);
     assert.deepEqual(errors, []);
     await page.close();
   }

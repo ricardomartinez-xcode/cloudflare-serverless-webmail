@@ -1,3 +1,4 @@
+import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
 import type { Principal } from "./types";
 import { MAX_RECIPIENTS } from "./types";
@@ -260,11 +261,15 @@ export async function sendMessage(
   for (const file of files) {
     const attachmentId = crypto.randomUUID();
     const filename = safeFilename(file.name || "attachment.bin");
+    const mimeType = safeMimeType(file.type || "application/octet-stream");
+    const content = await file.arrayBuffer();
+    const reason = contentBlock(filename, mimeType, new Uint8Array(content));
+    if (reason) return blockedAttachment(reason);
     preparedAttachments.push({
       id: attachmentId,
       filename,
-      mimeType: safeMimeType(file.type || "application/octet-stream"),
-      content: await file.arrayBuffer(),
+      mimeType,
+      content,
       objectKey: `attachments/${id}/${attachmentId}-${filename}`
     });
   }

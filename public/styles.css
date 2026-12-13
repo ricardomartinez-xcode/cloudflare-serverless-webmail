@@ -2014,3 +2014,52 @@ button.attachment-link .attachment-name {
   overflow-wrap: anywhere;
 }
 button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
+
+#privacy-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+}
+#privacy-dialog::backdrop { background: rgb(15 23 42 / 48%); }
+#privacy-form { padding: clamp(16px, 4vw, 26px); }
+.privacy-heading, #privacy-form footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.privacy-heading h2 { margin: 0; font-size: 1.35rem; line-height: 1.25; }
+#privacy-choices { display: grid; gap: 8px; min-width: 0; margin: 20px 0 14px; border: 0; padding: 0; }
+#privacy-choices legend { padding: 0 0 8px; font-weight: 650; }
+#privacy-choices label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: .9rem;
+}
+#privacy-choices input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+#privacy-choices label:has(:checked) { border-color: var(--accent); background: var(--accent-active); }
+#privacy-choices label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+#privacy-form strong { display: block; color: var(--text); }
+.privacy-info { color: var(--text-secondary); font-size: .875rem; }
+.privacy-info p { margin: 4px 0; }
+#privacy-status { margin: 12px 0; color: var(--danger); }
+#privacy-form footer { flex-wrap: wrap; }
+#privacy-form footer button { min-height: 44px; }
+@media (max-width: 420px) {
+  #privacy-form footer button { width: 100%; }
+}
+.reader-controls details label { display: block; padding: 8px 0; cursor: pointer; }
+.reader-controls details input { accent-color: var(--accent); }

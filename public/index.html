@@ -7,12 +7,12 @@
     <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261213c">
+    <link rel="stylesheet" href="/styles.css?v=20261213d">
     <link rel="stylesheet" href="/hosting.css?v=20261130d">
     <script src="/purify.min.js?v=3.5.1" defer></script>
-    <script src="/reader.js?v=20261213b" defer></script>
+    <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/app.js?v=20261213c" defer></script>
+    <script src="/app.js?v=20261213d" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -163,6 +163,7 @@
         </div>
         <button class="secondary-button admin-entry" id="admin-button" type="button" hidden>Administración</button>
         <details class="nav-group account-group"><summary>Mi cuenta</summary><div class="account-actions">
+          <button class="text-button" id="privacy-button" type="button" aria-haspopup="dialog">Seguridad y privacidad</button>
           <button class="text-button" id="change-password-button" type="button">Cambiar contraseña</button>
           <button class="text-button" id="logout-all-button" type="button">Cerrar todas</button>
           <button class="text-button" id="logout-button" type="button">Cerrar sesión</button>
@@ -320,6 +321,34 @@
             <span class="button-label">Enviar</span>
             <span class="button-progress" hidden>Enviando…</span>
           </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="privacy-dialog" aria-labelledby="privacy-title">
+      <form id="privacy-form">
+        <header class="privacy-heading">
+          <div><p class="eyebrow">Mi cuenta</p><h2 id="privacy-title">Seguridad y privacidad</h2></div>
+          <button type="button" class="icon-button" id="privacy-close" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
+        </header>
+        <fieldset id="privacy-choices">
+          <legend>Perfil de lectura</legend>
+          <label><input name="profile" type="radio" value="maximum">
+            <span><strong>Protección máxima</strong>Abre el texto primero. El HTML y las imágenes adjuntas esperan a que elijas verlos.</span></label>
+          <label><input name="profile" type="radio" value="balanced">
+            <span><strong>Equilibrado · Recomendado</strong>Muestra el HTML filtrado y las imágenes adjuntas. Ofrece quitar parámetros publicitarios de enlaces sencillos.</span></label>
+          <label><input name="profile" type="radio" value="compatibility">
+            <span><strong>Compatibilidad ampliada</strong>Muestra el HTML filtrado y las imágenes adjuntas. Conserva las consultas originales de los enlaces.</span></label>
+        </fieldset>
+        <div class="privacy-info">
+          <strong>Protecciones permanentes</strong>
+          <p>El lector aísla el HTML, bloquea rastreadores conocidos y avisa antes de abrir enlaces.</p>
+          <p>Las imágenes externas requieren permiso por mensaje. La carga es directa y puede revelar tu IP y la apertura del correo.</p>
+        </div>
+        <p role="status" id="privacy-status"></p>
+        <footer>
+          <button type="button" id="privacy-reset" class="secondary-button">Restaurar recomendado</button>
+          <button type="submit" id="privacy-save" class="primary-button">Guardar</button>
         </footer>
       </form>
     </dialog>

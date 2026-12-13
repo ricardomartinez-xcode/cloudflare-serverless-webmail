@@ -161,7 +161,7 @@ export async function getMessage(
     try {
       body = JSON.parse(await bodyObject.text()) as StoredBody;
     } catch {
-      console.error("message_body_invalid", { messageId: id });
+      console.error("message_body_invalid");
     }
   }
 

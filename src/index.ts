@@ -218,11 +218,7 @@ export default {
       if (error instanceof HttpError) {
         return withSecurityHeaders(json({ error: error.message, code: error.code }, error.status), request);
       }
-      console.error("request_failed", {
-        method: request.method,
-        path: new URL(request.url).pathname,
-        reason: error instanceof Error ? error.name : "unknown"
-      });
+      console.error("request_failed");
       return withSecurityHeaders(json({ error: "Internal server error" }, 500), request);
     }
   },

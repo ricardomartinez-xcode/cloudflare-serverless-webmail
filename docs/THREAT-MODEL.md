@@ -12,3 +12,9 @@
 El remitente controla el nombre, la extensión, el MIME y los bytes. Se evalúan al descargar, en la vista CID y antes de guardar un envío. Después de comprobar la membresía, el Worker puede bloquear por metadatos sin consultar R2. En descargas comprueba además el tamaño, lee hasta completar una cabecera de 16 bytes y transmite los mismos bloques de la lectura original si procede. Las extensiones activas, ciertos caracteres invisibles, formatos que admiten macros y algunas firmas incompatibles generan una denegación 415 sin eliminar el objeto. La política también afecta a mensajes históricos.
 
 El reconocimiento de PNG, JPEG, GIF, WebP, PDF, ejecutables y contenedores es parcial. Un archivo legítimo mal etiquetado puede bloquearse. La ausencia de bloqueo no verifica la integridad ni la ausencia de malware. Los archivos comprimidos no se expanden. La confirmación de descarga es una advertencia de la interfaz. Algunos documentos de oficina usan ZIP y también pueden mostrarla. No hay antivirus, extracción de macros, cuarentena persistente ni liberación administrativa.
+
+## Preferencias de privacidad
+
+Un usuario no puede indicar otra cuenta en la operación de guardado. La clave de D1 se toma del usuario autenticado, las respuestas tienen no-store y la revisión evita sobreescribir desde una pestaña desactualizada. Las preferencias solo eligen presentación y opciones de enlace. No controlan el sandbox, las reglas de adjuntos o la desactivación de protecciones. El lector descarta respuestas antiguas al cambiar de sesión o abandonar un mensaje. El modo de máxima protección es la contingencia ante error de lectura.
+
+No se garantiza la identidad de un host autorizado ni que una descarga directa sea privada. El consentimiento no se conserva para el siguiente mensaje. No registrar direcciones de imágenes ni el contenido de los enlaces.

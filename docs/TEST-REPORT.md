@@ -36,3 +36,15 @@ Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas e
 [CI de b64e939](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49167147523) aprobó los pasos completos, incluido el reconocimiento de un comprimido sin extensión en staging. La copia combinada del código 6cf09d2 con 7731eb3 del PR 25 agotó el tiempo de arranque de cuatro procesos locales en paralelo. Al repetir con npm test -- --maxWorkers=1 pasaron 54/54 pruebas de nueve archivos. También pasaron TypeScript, check:ui, test-reader.mjs y test:staging a 390 y 1280 px, recuperación sintética y deploy:dry-run de la combinación (263.20 KiB, gzip 61.09 KiB).
 
 Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731eb3 y exportarlo con git archive en un directorio nuevo, sin credenciales. Usar las dependencias del lockfile y las pruebas de DEPLOYMENT.md en modo local. No se probaron el proveedor OIDC real ni el envío a terceros. La compatibilidad verificada solo cubre estos commits.
+
+## Cuarta entrega · perfiles de privacidad
+
+| Control | Resultado | Alcance |
+| --- | --- | --- |
+| Rama ef3dc7b | 51/51 en ocho archivos con npm test -- --maxWorkers=1 | Credenciales sintéticas, dos cuentas incluyendo administrador, persistencia, CSRF y origen, límites, restaurar, rechazo de revisión obsoleta y campos extra. |
+| UI 390 y 1280 px | Correcta | En staging local se usa el HTML y CSS de la aplicación con respuestas de cuenta simuladas. Apertura y cierre con Escape, elección, guardado, restauración, fallo temporal con texto primero y conflicto 409. |
+| Privacidad del lector | Correcta | Dominio omitido excluido del documento y de la CSP, un solo destino permitido tras aceptación, enlace original conservado, opción sin parámetros restringida y sandbox intacto en los tres perfiles. Red interceptada. |
+| Staging y recuperación | Correctos | D1 y R2 simulados. El bloqueo de service workers inyectado por Playwright provocaba errores en el iframe. Se verificó la ausencia de registros en el contexto limpio sin cambiar los permisos del iframe. Se corrigió la codificación UTF-8 de la página sintética. |
+| TypeScript, check:ui, check:secrets y dry-run | Correctos | Worker 248.84 KiB y gzip 57.45 KiB. Incremento de 0.73 KiB gzip desde la entrega anterior. |
+| Combinación aislada ef3dc7b y 7731eb3 | 57/57 en nueve archivos, TypeScript, lector, staging y dry-run correctos | Bundle 265.74 KiB, gzip 61.82 KiB. Sin merge ni OIDC real. |
+| Orden SQL | Correcto | SQLite local en memoria con 0001 a 0006 más 0007 y 0008 en ambos órdenes. integrity_check correcto y foreign_key_check sin errores. No valida una migración remota. |

@@ -1452,6 +1452,8 @@
       const config = await apiFetch("/api/auth/config");
       const sso = config && config.sso;
       if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
+      const signupLink = byId("signup-link");
+      if (signupLink) signupLink.hidden = !(sso?.enabled && Array.isArray(config.signup?.domains) && config.signup.domains.length);
       const turnstile = config && config.turnstile;
       if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
       elements.turnstileContainer.hidden = false;
@@ -1500,7 +1502,7 @@
       if (error instanceof ApiError && error.status !== 401) {
         showLogin("No pudimos verificar la sesión. Inténtalo de nuevo.");
       } else {
-        showLogin("");
+        showLogin(new URLSearchParams(location.search).has("auth_error") ? "No se pudo completar el acceso o registro. Comprueba tu identidad y elige otra dirección si es necesario." : "");
       }
     }
   }

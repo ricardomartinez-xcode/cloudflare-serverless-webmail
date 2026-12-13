@@ -3,6 +3,7 @@ import type { Principal } from "./types";
 import { MAX_RECIPIENTS } from "./types";
 import { requireMailboxRole } from "./authorization";
 import { writeAudit } from "./auth";
+import { limitSignupSend } from "./tenant-signup";
 import {
   HttpError,
   isUuid,
@@ -197,6 +198,7 @@ export async function sendMessage(
     return json({ error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` }, 400);
   }
 
+  await limitSignupSend(env, principal.user.id, totalRecipients);
   const replyToCandidate = normalizeAddress(formString(form, "replyTo"));
   if (replyToCandidate && !isValidAddress(replyToCandidate)) {
     return json({ error: "Reply-To is invalid" }, 400);

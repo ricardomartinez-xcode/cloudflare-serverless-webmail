@@ -2,6 +2,8 @@ export {};
 
 declare global {
   interface Env {
+    MAIL_SIGNUP_ENABLED?: string;
+    MAIL_SIGNUP_DOMAINS?: string;
     /** Confidential OIDC client secret; never store in wrangler.jsonc. */
     OIDC_CLIENT_SECRET?: string;
     /** Secret: high-entropy key used for keyed, non-reversible security identifiers. */

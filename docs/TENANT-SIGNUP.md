@@ -1,0 +1,23 @@
+# Multi-domain self-registration (phase 1)
+
+Status: feature branch only; **do not enable in production** before all gates below pass. PR #24 is a separate security workstream. Reconcile overlapping edits in index/auth/outbound/app/index.html before any deployment; never replace the security reader changes.
+
+## Design
+- One trusted OIDC issuer (RelNets Mail realm); domain is a server-validated provisioning choice, not an identity-provider claim or authorization role.
+- Explicit opt-in domain allowlist via MAIL_SIGNUP_ENABLED=true and MAIL_SIGNUP_DOMAINS=relnets.com,relead.com.mx. Only catch-all routing is supported. Default off when variables absent; OIDC_ENABLED must also be true.
+- Login uses full email for new users; same local part can exist in separate domains. Existing native credentials and mailbox memberships remain unchanged. New identities receive only global user/owner of their own mailbox.
+- External verified contact is required; only a keyed hash of that address is retained by webmail in tenant_signups. One account per issuer/subject and per verified contact. Contact verification and recovery reside in the IdP. No email-based automatic linking to existing accounts: explicit separately authenticated linking is a future feature.
+- Authorization code + PKCE S256 + single-use state + nonce + signed ID token; exact HTTPS callback. Signup selection is stored server-side with state. OIDC signup offers existing one-time native password setup after verified identity; OIDC can also be used for later login. OAuth-only users need an explicit secure native credential setup/recovery flow if they abandon the initial link.
+- Atomic D1 creation of user, mailbox, owner, provisioning and identity mapping; no mailbox assignment on conflict; alias collision check. Global signup quota 20 attempts/24h, initiation 5/IP/15min and 100/hour globally. New users: 5 recipients/message and 20 recipient attempts/day. Reserved names are a starter denylist, not a complete corporate impersonation policy.
+- No public third-party OAuth provider configured yet. Google/Microsoft may be brokered through the isolated Keycloak realm only after consent, issuer and account-linking review. No custom OAuth authorization server exposed by Mail.
+
+## Required release gates
+1. Review and merge PR #24 first or coordinate with its author; rerun all checks on integrated branch. Migration 0007 additive; apply to isolated staging D1 before Worker deployment. Do not use production resources in staging. Confirm Cloudflare build preview cannot bind to live mail or invoke migration.
+2. Check actual realm config (not just committed JSON). Configure verified external email with tested SMTP, unique email, safe self-registration, brute-force and bot protection. Do not allow user-controlled email_verified claims or automatic broker linking. Verify callback URI and client secret without printing it. Realm currently appears disabled for registration in committed configuration.
+3. Verify both zone catch-all routes actually target webmail-relnets and both domains can send/receive; MX alone is insufficient. Review SPF/DKIM/DMARC and outbound sender permissions. Do not mark domains signup-ready until tested.
+4. Add administrative domain enrollment/reserved-address policy (including aliases, brand and sensitive names), review domain owners' desired public-registration policy, enforce rate limiting at edge/IdP and verification delivery, and monitor abuse. Evaluate quotas and signup suspension/cleanup; corporate addresses may require approval or invitations. Do not expose global administrator access to new accounts.
+5. Test real OIDC login, signed tokens, callback replay/state/nonce failures, email verification, native setup, two synthetic users with same local part on separate domains, cross-tenant denial, end-to-end incoming/outgoing, disabled users, recovery, and desktop/mobile UI. Verify CSP on merged release. Validate provisioning rollback and quota enforcement with concurrent requests.
+6. Take verified backups, apply additive migration, deploy with signup disabled. Activate OIDC and signup domains one at a time only after staging and production smoke tests. Native login remains independent of Keycloak; signup and SSO depend on its uptime. Never turn off OIDC without ensuring users have native recovery paths.
+7. Rollback: disable signup and leave existing user accounts accessible; retain additive schema. Do not delete users, mailbox data, or OIDC mappings. Revert worker code only after checking native login/SSO continuity.
+
+References: RFC 9700, OpenID Connect Core, Keycloak Server Administration Guide (registration, email verification, identity brokering).

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crear cuenta · RelNets Mail</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/hosting.css">
+<script src="/signup.js" defer></script>
+</head>
+<body>
+<main class="auth-view">
+<div class="hosting-auth-layout">
+<section class="auth-card" aria-labelledby="signup-title">
+<header class="auth-brand"><div class="brand-mark"><img src="/brand/relnets-mark.png" alt=""></div><div><p class="eyebrow">RelNets Mail</p><h1 id="signup-title">Crea tu correo</h1></div></header>
+<p class="auth-intro">Elige tu dirección. Verifica tu identidad con RelNets SSO utilizando un correo externo que ya controles.</p>
+<p id="signup-status" role="status">Consultando disponibilidad…</p>
+<form class="auth-form" id="signup-form" method="post" action="/api/auth/oidc/signup" hidden>
+<label class="auth-field"><span>Nombre de usuario</span><input name="localPart" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*[a-zA-Z0-9]" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu.nombre"></label>
+<label class="auth-field"><span>Dominio</span><select name="domain" id="signup-domain" required></select></label>
+<p class="auth-help">La dirección se asigna únicamente tras verificar la identidad. Una cuenta existente no se vincula ni se sustituye automáticamente.</p>
+<button class="primary-button auth-submit" type="submit">Continuar con RelNets SSO</button>
+</form>
+<a class="text-button auth-link" href="/">Volver a iniciar sesión</a>
+</section></div>
+</main>
+</body>
+</html>

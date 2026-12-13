@@ -9,6 +9,7 @@ import {
 } from "./auth";
 import { handleAdminRequest } from "./admin";
 import { handleOidcRequest, oidcAvailable } from "./oidc";
+import { signupDomains } from "./tenant-signup";
 import {
   bulkUpdateMessages,
   deleteMessage,
@@ -130,10 +131,14 @@ async function handleFetch(
       },
       password: { minLength: 12, maxLength: 256 },
       sso: { enabled: oidcAvailable(env), provider: "Relnets Keycloak" },
+      signup: { domains: oidcAvailable(env) ? signupDomains(env) : [] },
       mailDomains: mailDomains(env),
       brand: "Mail RelNets"
     });
   }
+
+  const oidcResponse = await handleOidcRequest(request, env);
+  if (oidcResponse) return oidcResponse;
 
   if (isPublicAuthPath(url.pathname)) {
     const response = await handlePublicAuth(request, env);

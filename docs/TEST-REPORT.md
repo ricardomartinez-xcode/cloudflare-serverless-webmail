@@ -30,3 +30,9 @@ Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas e
 - La combinación local inicial de 46670b4 con 7731eb3, sin fusionar ramas, pasó 48 pruebas, TypeScript, Chromium a 390 y 1280 px, staging, recuperación sintética y dry-run. OIDC usó respuestas simuladas.
 - 6cf09d2 por separado pasó 48 pruebas, incluidas seis nuevas de metadatos, firmas, contenedores, continuidad del flujo binario, rechazo sin borrar R2 y bloqueo anterior a la creación del envío. También pasaron typecheck, check:ui, check:secrets y dry-run (246.30 KiB, gzip 56.72 KiB).
 - Chromium local verificó tarjeta bloqueada, negativa del servidor, cancelación por extensión y descarga íntegra con un servicio simulado. Al ampliar el caso de contenedor sin extensión hubo un timeout local en la navegación inicial. Consultar la ejecución de CI del último SHA para el resultado completo. El navegador no envió correo.
+
+### Validación posterior al cambio de adjuntos
+
+[CI de b64e939](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49167147523) aprobó los pasos completos, incluido el reconocimiento de un comprimido sin extensión en staging. La copia combinada del código 6cf09d2 con 7731eb3 del PR 25 agotó el tiempo de arranque de cuatro procesos locales en paralelo. Al repetir con npm test -- --maxWorkers=1 pasaron 54/54 pruebas de nueve archivos. También pasaron TypeScript, check:ui, test-reader.mjs y test:staging a 390 y 1280 px, recuperación sintética y deploy:dry-run de la combinación (263.20 KiB, gzip 61.09 KiB).
+
+Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731eb3 y exportarlo con git archive en un directorio nuevo, sin credenciales. Usar las dependencias del lockfile y las pruebas de DEPLOYMENT.md en modo local. No se probaron el proveedor OIDC real ni el envío a terceros. La compatibilidad verificada solo cubre estos commits.

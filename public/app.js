@@ -973,6 +973,7 @@
     const body = createElement("section", "message-body");
     const pre = createElement("pre", null, message.text || "Este mensaje no tiene contenido de texto.");
     body.append(pre);
+    let reader;
     if (message.hasHtml && message.html) {
       pre.hidden = true;
       const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión de texto");
@@ -982,19 +983,26 @@
       frame.hidden = false;
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
-      frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
-      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:; media-src https:; form-action 'none'; base-uri 'none'; script-src 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{color:#111827;background:#fff;font:14px/1.55 system-ui,sans-serif}body{margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#9a3412}pre{white-space:pre-wrap}</style>${message.html}`;
-      htmlToggle.addEventListener("click", () => {
-        frame.hidden = !frame.hidden;
-        pre.hidden = !frame.hidden;
-        htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
-      });
-      body.prepend(htmlToggle);
-      body.append(frame);
+      try {
+        reader = window.mailReader.mount(body, frame, message.html);
+      } catch {
+        pre.hidden = false;
+        body.prepend(createElement("p", "field-help", "Vista HTML no disponible. Se muestra solo texto."));
+      }
+      if (pre.hidden) {
+        htmlToggle.addEventListener("click", () => {
+          frame.hidden = !frame.hidden;
+          pre.hidden = !frame.hidden;
+          htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
+        });
+        body.prepend(htmlToggle);
+        body.append(frame);
+      }
     } else if (message.hasHtml && !message.text) {
       body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
+    window.mailReader?.warning(body, message, reader);
     append(article, toolbar, head, body);
 
     if (message.attachments.length) {
@@ -1014,7 +1022,7 @@
         const copy = createElement("span", "attachment-copy");
         append(copy,
           createElement("span", "attachment-name", name),
-          createElement("span", "attachment-meta", size ? `${formatBytes(size)} · Descargar` : "Descargar")
+          createElement("span", "attachment-meta", size ? `${formatBytes(size)} · Descargar · Sin análisis antivirus` : "Descargar · Sin análisis antivirus")
         );
         append(link, icon, copy);
         grid.append(link);

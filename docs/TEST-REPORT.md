@@ -24,3 +24,9 @@ Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas e
 | Chromium en 390 y 1280 px | Dos imágenes decodificadas con un solo GET simulado. Sin tráfico externo. Se excluyeron CID ausentes, ambiguos, mal codificados y sobredimensionados | Red interceptada. La prueba de navegador es independiente del ensayo MIME. |
 | npm run test:staging | Migraciones en dos estados nuevos. Copia dañada rechazada. Dos filas y tres objetos verificados, incluidas referencias y metadatos. Sesión anónima denegada en tres rutas. Login visible y scripts cargados en ambas anchuras | Solo simulación local de un mensaje. Sin validación del respaldo de producción. |
 | typecheck, check:ui, check:secrets, deploy:dry-run | Correctos. Worker 241.68 KiB, gzip 55.07 KiB | Incremento de 0.65 KiB gzip frente a la primera entrega. No mide consumo en producción. |
+
+## Tercera entrega · adjuntos
+
+- La combinación local inicial de 46670b4 con 7731eb3, sin fusionar ramas, pasó 48 pruebas, TypeScript, Chromium a 390 y 1280 px, staging, recuperación sintética y dry-run. OIDC usó respuestas simuladas.
+- 6cf09d2 por separado pasó 48 pruebas, incluidas seis nuevas de metadatos, firmas, contenedores, continuidad del flujo binario, rechazo sin borrar R2 y bloqueo anterior a la creación del envío. También pasaron typecheck, check:ui, check:secrets y dry-run (246.30 KiB, gzip 56.72 KiB).
+- Chromium local verificó tarjeta bloqueada, negativa del servidor, cancelación por extensión y descarga íntegra con un servicio simulado. Al ampliar el caso de contenedor sin extensión hubo un timeout local en la navegación inicial. Consultar la ejecución de CI del último SHA para el resultado completo. El navegador no envió correo.

@@ -56,6 +56,38 @@ try {
     await Promise.all([page.waitForEvent("requestfailed",{predicate: req => req.url() === "https://assets.test/banner.png",timeout:12000}),page.locator(".reader-controls > button").click()]);
     await page.waitForLoadState("load");
     assert.deepEqual(requests, ["https://assets.test/banner.png"]);
+    // The CID never becomes a network address. Only the matching attachment ID is requested.
+    requests.length = 0;
+    const id = "80000000-0000-4000-8000-000000000001";
+    const fileId = "80000000-0000-4000-8000-000000000002";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    const local = [];
+    await page.route("https://reader.test/api/messages/" + id + "/inline/" + fileId, route => {
+      local.push(route.request().method());
+      return route.fulfill({body:png,contentType:"application/octet-stream",headers:{"x-raster-type":"image/png"}});
+    });
+    await page.evaluate(({id,fileId,size}) => {
+      const body = document.querySelector("main");
+      body.replaceChildren();
+      const frame = document.createElement("iframe");
+      const file = {id:fileId,contentId:"<logo@test>",byteSize:size,mimeType:"image/png",disposition:"inline"};
+      const duplicate = {...file,contentId:"<duplicate>"};
+      window.mailReader.mount(body, frame, `
+        <img src="cid:logo%40test"><img src="cid:logo@test">
+        <img src="cid:unlisted"><img src="cid:duplicate"><img src="cid:large">
+        <img src="cid:invalid%"><img src="https://assets.test/news.png">`,
+        {id,attachments:[file,duplicate,duplicate,{...file,contentId:"<large>",byteSize:524289}]});
+      body.append(frame);
+    }, {id,fileId,size:png.length});
+    await frame.locator("img[src^='data:image/png']").first().waitFor({state:"attached",timeout:12000});
+    assert.equal(await frame.locator("img[src]").count(), 2);
+    assert.equal(await frame.locator("img[src]").first().evaluate(async img => {
+      await img.decode();
+      return img.naturalWidth;
+    }), 1);
+    assert.deepEqual(local, ["GET"]);
+    assert.deepEqual(requests, []);
+    assert.equal(await page.locator(".reader-controls > button").isEnabled(), true);
     console.log(width, "OK");
     await page.close();
   }

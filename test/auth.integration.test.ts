@@ -205,3 +205,53 @@ describe("one-time setup and recovery", () => {
     expect((await recover()).status).toBe(401);
   });
 });
+
+describe("synthetic MIME delivery through authenticated inline preview", () => {
+  it("stores a related image once and checks membership again after revocation", async () => {
+    const user = await createUser();
+    const mailbox = "ae3c7a10-2de1-4aac-8a6e-7202130e6101";
+    const to = "recalc@relead.com.mx";
+    const now = new Date().toISOString();
+    await env.WEBMAIL_DB.prepare("UPDATE mailbox_provisioning SET status='active', mode='catch_all' WHERE mailbox_id=?").bind(mailbox).run();
+    await env.WEBMAIL_DB.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'readonly',?,?)")
+      .bind(mailbox,user.id,now,now).run();
+    const messageId = "<" + crypto.randomUUID() + "@example.test>";
+    const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const raw = [
+      "From: sender@example.test", "To: " + to, "Message-ID: " + messageId,
+      "Subject: Synthetic newsletter", "MIME-Version: 1.0",
+      'Content-Type: multipart/related; boundary="fixture"', "",
+      "--fixture", "Content-Type: text/html; charset=utf-8", "", '<img src="cid:logo@test">',
+      "--fixture", "Content-Type: image/png", "Content-ID: <logo@test>",
+      'Content-Disposition: inline; filename="logo.png"', "Content-Transfer-Encoding: base64",
+      "", image, "--fixture--", ""
+    ].join("\r\n");
+    for (let i = 0; i < 2; i++) {
+      await worker.email({
+        from: "sender@example.test", to, rawSize: raw.length, raw: new Response(raw).body!,
+        headers: new Headers({"message-id": messageId}),
+        async forward() { throw new Error("Unexpected forward"); },
+        async reply() { throw new Error("Unexpected reply"); },
+        setReject(reason: string) { throw new Error(reason); }
+      }, env);
+    }
+    const rows = await env.WEBMAIL_DB.prepare("SELECT id FROM messages WHERE message_id=?").bind(messageId).all<{id:string}>();
+    expect(rows.results).toHaveLength(1);
+    const id = rows.results[0].id;
+    const { cookie } = await login("alice", user.password);
+    const headers = { cookie };
+    const response = await dispatch("/api/messages/" + id, {headers});
+    expect(response.status).toBe(200);
+    const message = await response.json<{html:string; attachments:{id:string; contentId:string}[]}>();
+    expect(message.html).toContain("cid:logo@test");
+    expect(message.attachments).toHaveLength(1);
+    expect(message.attachments[0].contentId).toContain("logo@test");
+    const path = "/api/messages/" + id + "/inline/" + message.attachments[0].id;
+    expect((await dispatch(path)).status).toBe(401);
+    const preview = await dispatch(path, {headers});
+    expect(preview.status).toBe(200);
+    expect(btoa(String.fromCharCode(...new Uint8Array(await preview.arrayBuffer())))).toBe(image);
+    await env.WEBMAIL_DB.prepare("DELETE FROM mailbox_members WHERE user_id=?").bind(user.id).run();
+    expect((await dispatch(path, {headers})).status).toBe(403);
+  });
+});

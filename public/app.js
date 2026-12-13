@@ -984,7 +984,7 @@
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
       try {
-        reader = window.mailReader.mount(body, frame, message.html);
+        reader = window.mailReader.mount(body, frame, message.html, message);
       } catch {
         pre.hidden = false;
         body.prepend(createElement("p", "field-help", "Vista HTML no disponible. Se muestra solo texto."));

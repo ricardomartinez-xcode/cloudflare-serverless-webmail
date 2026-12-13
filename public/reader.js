@@ -30,7 +30,63 @@ window.mailReader = (() => {
     if (allowed.length) node.setAttribute("style", allowed.join(";"));
   }
 
-  function prepare(html) {
+  function embeddedImages(message) {
+    const byCid = new Map();
+    const selected = new Map();
+    const validId = /^[a-f0-9-]{36}$/i;
+    let remaining = 1024 * 1024;
+    for (const file of message.attachments || []) {
+      const cid = file.contentId?.trim().replace(/^<(.+)>$/, "$1");
+      if (cid) byCid.set(cid, byCid.has(cid) ? null : file);
+    }
+
+    function reserve(node, src) {
+      let cid;
+      try { cid = decodeURIComponent(src.slice(4)); } catch { return false; }
+      const file = byCid.get(cid);
+      if (!file || !validId.test(message.id) || !validId.test(file.id) ||
+          file.disposition !== "inline" || !/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType) ||
+          !Number.isSafeInteger(file.byteSize) || file.byteSize <= 0 ||
+          file.byteSize > Math.min(remaining, 512 * 1024)) return false;
+      if (!selected.has(file)) {
+        if (selected.size >= 4) return false;
+        selected.set(file, []);
+      }
+      // Charge repeated occurrences too, since each copy expands the serialized document.
+      remaining -= file.byteSize;
+      selected.get(file).push(node);
+      return true;
+    }
+
+    async function load() {
+      let failed = 0;
+      await Promise.all(Array.from(selected, async ([file, nodes]) => {
+        try {
+          const response = await fetch("/api/messages/" + message.id + "/inline/" + file.id, {
+            mode: "same-origin", credentials: "same-origin", redirect: "error",
+            cache: "no-store", signal: AbortSignal.timeout(8000)
+          });
+          if (!response.ok || response.headers.get("x-raster-type") !== file.mimeType) throw new Error();
+          const blob = await response.blob();
+          if (blob.size !== file.byteSize) throw new Error();
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob.slice(0, blob.size, file.mimeType));
+          });
+          for (const node of nodes) node.setAttribute("src", data);
+        } catch {
+          failed += nodes.length;
+          for (const node of nodes) node.replaceWith(node.alt || "[Imagen no disponible]");
+        }
+      }));
+      return failed;
+    }
+    return { reserve, load, get count() { return selected.size; } };
+  }
+
+  function prepare(html, message) {
     if (!window.DOMPurify?.isSupported) throw new Error("Sanitizer unavailable");
     // Keep all untrusted nodes in an inert template document, including during parsing.
     const template = document.createElement("template");
@@ -59,6 +115,7 @@ window.mailReader = (() => {
     const links = [];
     let mismatch = false;
     const remote = [];
+    const embedded = embeddedImages(message);
     let blocked = 0;
     for (const node of root.querySelectorAll("*")) {
       const src = node.getAttribute("src") || "";
@@ -78,6 +135,8 @@ window.mailReader = (() => {
       const url = destination(src);
       if (/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i.test(src)) {
         node.setAttribute("src", src);
+      } else if (/^cid:/i.test(src) && embedded.reserve(node, src)) {
+        continue;
       } else if (url && !invisible.has(node) && remote.length < 40 &&
           !/(?:openpixel|track(?:ing)?[./_-]|pixel[./_-]|\/open[./?]|list-manage\.com\/track)/i.test(url.href)) {
         remote.push([node, url.href]);
@@ -95,7 +154,7 @@ window.mailReader = (() => {
         "; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'" +
         '"><meta name="referrer" content="no-referrer"><body>' + markup;
     }
-    return { links, forms, mismatch, blocked, images: remote.length, documentFor };
+    return { links, forms, mismatch, blocked, embedded, images: remote.length, documentFor };
   }
 
   // Heuristic points, not a probability or an authentication verdict.
@@ -136,16 +195,18 @@ window.mailReader = (() => {
     body.prepend(note);
   }
 
-  function mount(body, frame, html) {
-    const reader = prepare(html);
+  function mount(body, frame, html, message = {}) {
+    const reader = prepare(html, message);
     frame.setAttribute("sandbox", "");
     frame.srcdoc = reader.documentFor(false);
     const controls = document.createElement("div");
     controls.className = "reader-controls";
     if (reader.forms) controls.append("Formulario desactivado. No introduzcas datos personales. ");
     if (reader.blocked) controls.append("Elementos bloqueados: " + reader.blocked + ". ");
+    let externalButton;
     if (reader.images) {
       const button = document.createElement("button");
+      externalButton = button;
       button.type = "button";
       button.className = "secondary-button";
       button.textContent = "Cargar imágenes externas (" + reader.images + ")";
@@ -155,6 +216,19 @@ window.mailReader = (() => {
         button.replaceWith("Imágenes externas autorizadas para esta vista.");
       };
       controls.append(button);
+    }
+    if (reader.embedded.count) {
+      const status = document.createElement("span");
+      status.setAttribute("role", "status");
+      status.textContent = "Cargando imágenes adjuntas…";
+      controls.prepend(status);
+      // Finish the local render first so a later refresh never repeats an external request.
+      if (externalButton) externalButton.disabled = true;
+      reader.embedded.load().then(failed => {
+        frame.srcdoc = reader.documentFor(false);
+        status.textContent = failed ? "Imágenes adjuntas no disponibles: " + failed + ". " : "";
+        if (externalButton) externalButton.disabled = false;
+      });
     }
     if (reader.links.length) {
       const list = document.createElement("details");

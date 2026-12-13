@@ -255,3 +255,51 @@ describe("synthetic MIME delivery through authenticated inline preview", () => {
     expect((await dispatch(path, {headers})).status).toBe(403);
   });
 });
+
+describe("private reader settings", () => {
+  const path = "/api/preferences/privacy";
+  async function account(name: string, role: "admin" | "user" = "user") {
+    const {password} = await createUser({login:name,globalRole:role});
+    const {cookie,body} = await login(name,password);
+    const read = () => dispatch(path,{headers:{cookie}});
+    const save = (data:unknown, csrf = body.csrfToken!, origin = "https://mail.relead.com.mx") =>
+      dispatch(path,{method:"PUT",headers:{cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"},body:JSON.stringify(data)});
+    return {read,save,password};
+  }
+
+  it("keeps profiles per account, including admins, and restores a preference after login", async () => {
+    const alice = await account("profile-alice");
+    const bob = await account("profile-bob","admin");
+    const initial = await alice.read();
+    expect(initial.headers.get("cache-control")).toContain("no-store");
+    expect(await initial.json()).toEqual({profile:"balanced",revision:0});
+    expect((await alice.save({profile:"maximum",revision:0})).status).toBe(200);
+    expect(await (await bob.read()).json()).toEqual({profile:"balanced",revision:0});
+    expect((await bob.save({profile:"compatibility",revision:0})).status).toBe(200);
+    const {cookie} = await login("profile-alice",alice.password);
+    expect(await (await dispatch(path,{headers:{cookie}})).json()).toEqual({profile:"maximum",revision:1});
+    expect(await (await bob.read()).json()).toEqual({profile:"compatibility",revision:1});
+  });
+
+  it("rejects missing auth, CSRF, cross-origin writes, unknown options and overlong requests", async () => {
+    expect((await dispatch(path)).status).toBe(401);
+    const {read,save} = await account("profile-checks");
+    const data = {profile:"maximum",revision:0};
+    expect((await save(data,"")).status).toBe(403);
+    expect((await save(data,undefined,"https://other.test")).status).toBe(403);
+    for (const invalid of [{...data,userId:"someone"}, {...data,sandbox:false}, {...data,profile:"off"}, {...data,revision:-1}]) {
+      expect((await save(invalid)).status).toBe(400);
+    }
+    expect((await save({...data,profile:"x".repeat(600)})).status).toBe(413);
+    expect(await (await read()).json()).toEqual({profile:"balanced",revision:0});
+  });
+
+  it("prevents stale writes at creation and on update and supports resetting", async () => {
+    const {read,save} = await account("profile-version");
+    expect((await save({profile:"maximum",revision:0})).status).toBe(200);
+    expect((await save({profile:"compatibility",revision:0})).status).toBe(409);
+    expect((await save({profile:"balanced",revision:1})).status).toBe(200);
+    expect((await save({profile:"compatibility",revision:1})).status).toBe(409);
+    expect(await (await read()).json()).toEqual({profile:"balanced",revision:2});
+  });
+});

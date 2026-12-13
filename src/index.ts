@@ -1,4 +1,5 @@
 import { storeInboundMessage } from "./inbound";
+import { privacyPreferences } from "./privacy";
 import {
   authenticateRequest,
   cleanupAuthRecords,
@@ -156,6 +157,10 @@ async function handleFetch(
 
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       await requireCsrf(request, principal);
+    }
+
+    if (url.pathname === "/api/preferences/privacy") {
+      return privacyPreferences(request, env, principal);
     }
 
     if (url.pathname === "/api/messages" && request.method === "GET") {

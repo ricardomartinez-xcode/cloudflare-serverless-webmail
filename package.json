@@ -12,7 +12,8 @@
     "deploy:dry-run": "wrangler deploy --dry-run",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
-    "check:ui": "node --check public/app.js && node scripts/check-email-reader.mjs",
+    "check:ai": "node scripts/check-ai-bundle.mjs",
+    "check:ui": "node --check public/protection.js && node --check public/app.js && node scripts/check-email-reader.mjs",
     "test": "vitest run",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check": "npm run types && npm run typecheck && npm run check:ui && npm run test && npm run check:secrets",
@@ -23,7 +24,9 @@
     "test:staging": "node scripts/test-staging.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/server": "13.3.3",
     "dompurify": "3.5.1",
+    "openpgp": "6.3.3",
     "postal-mime": "^2.4.3"
   },
   "devDependencies": {

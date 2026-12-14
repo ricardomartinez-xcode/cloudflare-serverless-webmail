@@ -38,8 +38,8 @@ try {
     assert.equal(response.status, 401, path);
     assert.match(response.headers.get("cache-control"), /no-store/);
   }
-  await verifyRestoredMail(origin);
   browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  await verifyRestoredMail(origin,browser);
   for (const width of [390, 1280]) {
     const page = await browser.newPage({viewport:{width,height:844}});
     const errors = [];

@@ -95,3 +95,15 @@ El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-se
 No se ensayó la recuperación de cuentas, credenciales, correo histórico ni adjuntos reales. Una copia de este tamaño no mide el RTO de producción.
 
 El árbol temporal f31b664 con 60f2531 y a49f6cf pasó el mismo ensayo de staging y 61/61 pruebas de Vitest en nueve archivos. Sin fusionar ramas ni usar el proveedor real de identidad.
+
+## Producción 2092410 · 14 diciembre 2026
+
+| Control | Resultado verificado | Límites |
+| --- | --- | --- |
+| [CI del candidato](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49252660613) y [CI de main](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49252945927) | Cada uno pasó 69 pruebas de aplicación, 6 del verificador, tipos, navegador, restauración local sintética, migraciones locales, búsqueda de secretos y dry-run | npm audit --omit=dev mostró cero avisos en el lockfile usado. No implica ausencia de problemas en dependencias de desarrollo. |
+| Staging remoto | Migraciones 0001 a 0009, puerta cerrada sin autorización, comprobación de objeto de 32 bytes, seis archivos comparados, salud, envío bloqueado, inicio de sesión sintético, sesiones y privacidad correctos | Se repitió después del cambio en entrega interna. No utiliza producción. Endpoint temporal desactivado. |
+| Respaldo real | 1 034 objetos, 30 659 852 bytes originales, 11 lotes releídos. Integridad y claves foráneas de la exportación D1 correctas, 1 032 referencias distintas resueltas y cero ausentes. Se ensayó el esquema nuevo en memoria | Sin copia privada en staging. No se restauraron sesiones ni se inició la aplicación con esos datos. |
+| Migración real | 0007, 0008 y 0009 aplicadas con Wrangler en la D1 de producción. quick_check correcto, cero errores de claves foráneas | Las tres migraciones son aditivas. No se borraron mensajes. |
+| Worker de producción | 278.66 KiB, gzip 66.41 KiB. SHA-256 f91528e7daac0893812b8803515bbe8ec5c96a5bdf3d9f992c85c1aec6a3269e idéntico al dry-run. Configuración revisada, crons, bindings, variables y despliegue estable | +11.80 KiB gzip frente al módulo de bb8ffa5. Sin medición de rendimiento sostenido. |
+| Archivos y portada | 34 de 34 idénticos. El verificador inicial obtuvo 33 porque /signup.html responde 307. Se comprobó /signup directamente y se añadieron pruebas de ruta y de rechazo de contenido incorrecto. Siete pruebas del verificador actualizado pasaron localmente | Redirecciones automáticas deshabilitadas. HTML con private, no-store, no-transform y sin la inserción previa. |
+| Comprobación pública | / y /health 200. Sin sesión, mensajes, preferencias y sesiones devolvieron 401 con no-store. Chromium a 390 y 1280 px cargó acceso, DOMPurify, lector y adjuntos sin errores, solicitudes externas ni desbordamiento horizontal | No se usaron credenciales reales. MX de ambos dominios resolvieron a Cloudflare. No demuestra entrega. |

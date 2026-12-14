@@ -90,7 +90,9 @@ def public_result(path):
         name = path.relative_to('public').as_posix()
         if path.is_symlink() or not re.fullmatch(r'[A-Za-z0-9_./-]+', name):
             return 'invalid path'
-        url = 'https://mail.relnets.com/' + ('' if name == 'index.html' else name)
+        # Request known canonical HTML paths directly. Keep redirects disabled.
+        route = {'index.html': '', 'signup.html': 'signup'}.get(name, name)
+        url = 'https://mail.relnets.com/' + route
         headers = {'Cache-Control': 'no-cache', 'User-Agent': 'RelNets-Mail-Release-Check/1.0'}
         body = get(url, headers)[1]
         expected = path.read_bytes()

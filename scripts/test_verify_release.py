@@ -74,6 +74,15 @@ class ReleaseTests(unittest.TestCase):
         get.return_value = ('text/html', beacon + b'changed' + path.read_bytes())
         self.assertEqual(release.public_result(path), 'different bytes')
 
+    @patch('verify_release.get')
+    def test_signup_uses_canonical_path(self, get):
+        path = Path('public/signup.html')
+        get.return_value = ('text/html', path.read_bytes())
+        self.assertEqual(release.public_result(path), 'match')
+        self.assertEqual(get.call_args.args[0], 'https://mail.relnets.com/signup')
+        get.return_value = ('text/html', Path('public/index.html').read_bytes())
+        self.assertEqual(release.public_result(path), 'different bytes')
+
     def test_redirect(self):
         self.assertIsNone(release.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://example.test'))
 

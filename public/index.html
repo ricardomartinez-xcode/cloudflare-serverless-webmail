@@ -7,14 +7,14 @@
     <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261214c">
+    <link rel="stylesheet" href="/styles.css?v=20261214d">
     <link rel="stylesheet" href="/hosting.css?v=20261130d">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/protection.js?v=20261214c" defer></script>
-    <script src="/assistant.js?v=20261214c" defer></script>
-    <script src="/app.js?v=20261214c" defer></script>
+    <script src="/protection.js?v=20261214d" defer></script>
+    <script src="/assistant.js?v=20261214d" defer></script>
+    <script src="/app.js?v=20261214d" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -149,6 +149,14 @@
             <span class="folder-label"><img class="folder-icon" src="/icons/send.svg" alt=""> Enviados</span>
             <span class="folder-count" id="count-sent" aria-label="Mensajes enviados">—</span>
           </button>
+          <button class="folder-button" type="button" data-folder="starred">
+            <span class="folder-label"><img class="folder-icon" src="/icons/star.svg" alt=""> Destacados</span>
+            <span class="folder-count" id="count-starred">—</span>
+          </button>
+          <button class="folder-button" type="button" data-folder="archive">
+            <span class="folder-label"><img class="folder-icon" src="/icons/archive.svg" alt=""> Archivo</span>
+            <span class="folder-count" id="count-archive">—</span>
+          </button>
           <button class="folder-button" type="button" data-folder="spam"><span class="folder-label"><img class="folder-icon" src="/icons/circle-alert.svg" alt=""> Spam</span><span class="folder-count" id="count-spam">—</span></button>
           <button class="folder-button" type="button" data-folder="trash">
             <span class="folder-label"><img class="folder-icon" src="/icons/trash-2.svg" alt=""> Papelera</span>
@@ -191,7 +199,7 @@
           <label class="search-box" for="message-search">
             <img class="search-icon" src="/icons/search.svg" alt="">
             <span class="sr-only">Buscar mensajes</span>
-            <input id="message-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar remitente, asunto o contenido">
+            <input id="message-search" maxlength="100" title="Combina de:, asunto:, con:adjuntos, es:no-leído y es:destacado" type="search" inputmode="search" autocomplete="off" placeholder="Buscar remitente, asunto o contenido">
             <kbd aria-hidden="true">/</kbd>
           </label>
         </header>
@@ -201,6 +209,10 @@
           <div class="bulk-actions" id="bulk-actions" hidden>
             <button type="button" class="secondary-button bulk-action" data-bulk="read" title="Marcar como leídos"><img src="/icons/circle-check.svg" alt=""><span>Leído</span></button>
             <button type="button" class="secondary-button bulk-action" data-bulk="unread" title="Marcar como no leídos"><img src="/icons/mail.svg" alt=""><span>No leído</span></button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="star">Destacar</button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="unstar">Quitar estrella</button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="archive">Archivar</button>
+            <button type="button" class="secondary-button bulk-action" data-bulk="unarchive">Desarchivar</button>
             <button type="button" class="secondary-button bulk-action" data-bulk="spam"><img src="/icons/circle-alert.svg" alt=""><span>Spam</span></button>
             <button type="button" class="secondary-button bulk-action" data-bulk="notspam" hidden><img src="/icons/inbox.svg" alt=""><span>No es spam</span></button>
             <button type="button" class="secondary-button bulk-action" data-bulk="trash"><img src="/icons/trash-2.svg" alt=""><span>Papelera</span></button>

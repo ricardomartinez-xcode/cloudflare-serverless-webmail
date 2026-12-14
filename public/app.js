@@ -7,6 +7,8 @@
   const folders = {
     inbox: { label: "Recibidos", emptyTitle: "Tu bandeja está al día", emptyText: "Los mensajes nuevos aparecerán aquí." },
     sent: { label: "Enviados", emptyTitle: "Todavía no hay enviados", emptyText: "Los correos que envíes aparecerán aquí." },
+    archive: { label:"Archivo", emptyTitle:"El archivo está vacío", emptyText:"Archiva un correo para quitarlo de la lista sin borrarlo." },
+    starred: { label:"Destacados", emptyTitle:"Todavía no hay destacados", emptyText:"Destaca un correo para encontrarlo aquí." },
     spam: { label: "Spam", emptyTitle: "No hay spam", emptyText: "Los mensajes que marques como spam aparecerán aquí." },
     trash: { label: "Papelera", emptyTitle: "La papelera está vacía", emptyText: "Los mensajes eliminados aparecerán aquí." }
   };
@@ -146,7 +148,7 @@
     selectedId: null,
     selectedMessage: null,
     nextCursor: null,
-    counts: { inbox: null, sent: null, trash: null, spam: null },
+    counts: { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null },
     listController: null,
     readerController: null,
     searchTimer: null,
@@ -256,6 +258,8 @@
       receivedAt: String(message.receivedAt || message.received_at || message.createdAt || ""),
       isRead: Boolean(message.isRead ?? message.is_read),
       isDeleted: Boolean(message.isDeleted ?? message.is_deleted),
+      isArchived: Boolean(message.isArchived ?? message.is_archived),
+      isStarred: Boolean(message.isStarred ?? message.is_starred),
       isSpam: Boolean(message.isSpam ?? message.is_spam),
       deliveryStatus: String(message.deliveryStatus || message.delivery_status || ""),
       deliveryError: String(message.deliveryError || message.delivery_error || ""),
@@ -683,9 +687,15 @@
     byId("bulk-clear").hidden = !selected;
     byId("bulk-clear").disabled = state.bulkBusy;
     byId("bulk-actions").hidden = !selected;
+    const picked = state.messages.filter(m=>state.bulkIds.has(m.id));
+    const allowFlags = !["spam","trash"].includes(state.folder);
     for (const button of document.querySelectorAll("[data-bulk]")) {
       const action = button.dataset.bulk;
-      button.hidden = (action === "spam" && state.folder !== "inbox") ||
+      button.hidden = (action==="star" && (!allowFlags || !picked.some(m=>!m.isStarred))) ||
+        (action==="unstar" && (!allowFlags || !picked.some(m=>m.isStarred))) ||
+        (action==="archive" && (!allowFlags || !picked.some(m=>!m.isArchived))) ||
+        (action==="unarchive" && (!allowFlags || !picked.some(m=>m.isArchived))) ||
+        (action === "spam" && state.folder !== "inbox") ||
         (action === "notspam" && state.folder !== "spam") ||
         (action === "restore" && state.folder !== "trash") ||
         (action === "trash" && state.folder === "trash");
@@ -715,7 +725,7 @@
     state.bulkBusy = true; syncBulk();
     try {
       const result = await apiFetch("/api/messages/bulk", {method:"POST",body:JSON.stringify({mailboxId:mailbox.id,ids,action})});
-      const labels = {read:"marcados como leídos", unread:"marcados como no leídos",trash:"movidos a la papelera",restore:"restaurados",spam:"movidos a Spam",notspam:"devueltos a Recibidos"};
+      const labels = {star:"destacados",unstar:"sin estrella",archive:"archivados",unarchive:"desarchivados",read:"marcados como leídos", unread:"marcados como no leídos",trash:"movidos a la papelera",restore:"restaurados",spam:"movidos a Spam",notspam:"devueltos a Recibidos"};
       showToast(`${result.updated} mensajes ${labels[action]}.`);
       if (activeMailbox()?.id === mailbox.id && state.folder === folder && state.query === query) {
         clearBulk();
@@ -753,7 +763,7 @@
     const sender = createElement("span", "message-sender", senderLabel(message));
     const date = createElement("time", "message-date", formatShortDate(message.receivedAt));
     date.dateTime = message.receivedAt;
-    const subject = createElement("span", "message-subject", message.subject);
+    const subject = createElement("span", "message-subject", (message.isStarred ? "★ " : "") + message.subject);
     const snippet = createElement("span", "message-snippet", message.snippet || "Sin vista previa");
     append(card, sender, date, subject, snippet, createDeliveryPill(message.deliveryStatus));
     card.addEventListener("click", () => selectMessage(message.id));
@@ -994,6 +1004,23 @@
     append(senderCopy, primary, details);
     append(senderRow, avatar, senderCopy);
     append(head, title, senderRow);
+    if (writable && !message.isDeleted && !message.isSpam) {
+      const flags=createElement("div","message-flags");
+      const flag=(action,label)=>{
+        const button=createElement("button","secondary-button",label);
+        button.type="button";
+        button.dataset.flag=action;
+        button.onclick=()=>{
+          if (!canBulk() || state.bulkBusy || state.selectedMessage!==message) return;
+          state.bulkIds=new Set([message.id]);
+          applyBulk(action);
+        };
+        flags.append(button);
+      };
+      flag(message.isStarred?"unstar":"star",message.isStarred?"★ Quitar estrella":"☆ Destacar");
+      flag(message.isArchived?"unarchive":"archive",message.isArchived?"Desarchivar":"Archivar");
+      head.append(flags);
+    }
 
     if (message.deliveryStatus === "failed" || message.deliveryStatus === "unknown") {
       const failed = createElement(
@@ -1167,9 +1194,10 @@
     try {
       await patchMessage(message.id, { isDeleted: !restoring });
       state.messages = state.messages.filter((item) => item.id !== message.id);
-      incrementCount(state.folder, -1);
-      if (restoring) incrementCount(message.isSpam ? "spam" : message.direction === "outbound" ? "sent" : "inbox", 1);
-      else incrementCount("trash", 1);
+      const original=message.isSpam?"spam":message.isArchived?"archive":message.direction==="outbound"?"sent":"inbox";
+      incrementCount(original,restoring?1:-1);
+      if (message.isStarred && !message.isSpam) incrementCount("starred",restoring?1:-1);
+      incrementCount("trash",restoring?-1:1);
       state.selectedId = null;
       state.selectedMessage = null;
       renderCounts();
@@ -1767,7 +1795,7 @@
       state.messages = [];
       state.selectedId = null;
       state.selectedMessage = null;
-      state.counts = { inbox: null, sent: null, trash: null, spam: null };
+      state.counts = { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null };
       renderCounts();
       showReaderPlaceholder();
       refreshPrivacy(state.session);
@@ -2509,7 +2537,7 @@
     state.messages = [];
     state.selectedId = null;
     state.selectedMessage = null;
-    state.counts = { inbox: null, sent: null, trash: null, spam: null };
+    state.counts = { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null };
     renderCounts();
     updateMailboxUi();
     showReaderPlaceholder();

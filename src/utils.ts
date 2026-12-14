@@ -111,6 +111,8 @@ export function messageDto(row: MessageRow | MessageListRow): Record<string, unk
     isRead: row.is_read === 1,
     isDeleted: row.is_deleted === 1,
     isSpam: row.is_spam === 1,
+    isArchived: row.is_archived === 1,
+    isStarred: row.is_starred === 1,
     deletedAt: row.deleted_at,
     deliveryStatus: row.delivery_status,
     deliveryError: row.delivery_error,

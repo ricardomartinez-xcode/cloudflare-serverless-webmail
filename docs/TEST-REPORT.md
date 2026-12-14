@@ -129,3 +129,13 @@ En una segunda ejecución local, scripts/test-privacy-ui.mjs comprobó a 390 y 1
 TypeScript, check:ui, check:secrets y las 16 pruebas del archivo de autorización pasaron. La prueba del Worker usa respuestas simuladas y verifica la lista cerrada de tareas, el rechazo de send y de reply para solo lectura, el aislamiento de administradores sin membresía y los límites concurrentes.
 
 npm run test:staging pasó con Chromium a 390 y 1280 píxeles. Se abrió el asistente desde un mensaje, se solicitó un resumen con permiso, se preparó un borrador en varios turnos y se comprobó que no se envió antes de confirmar en el redactor. El envío se interceptó localmente y se verificaron buzón, dirección, asunto, texto y CSRF. También se verificaron cancelación de spam, confirmación de no leído, rechazo de redacción para solo lectura, búsqueda y limpieza de conversación. Sin entrega SMTP, uso del modelo real ni cuentas privadas. El ensayo remoto anterior de MFA y OpenPGP corresponde a una revisión previa al asistente.
+
+## Publicación del 14 de diciembre de 2026 a las 15:01 UTC
+
+[CI de main](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49315904566) aprobado. El paquete remoto aislado de staging bde57194-d685-4e78-b73f-849517c50ed2 coincidió con el dry-run, sin abrir workers.dev. No se volvió a ejecutar la prueba remota con credenciales. Se verificaron 1 034 objetos de R2, las 1 032 referencias distintas de D1, cero cambios en el inventario y 461 filas de mensajes en el corte. Tras 0010 se verificaron las tres tablas, el trigger, quick_check y las claves foráneas.
+
+Producción 80a84a3f, módulo SHA-256 `f42504c2f06c67a60f9b7f2ad1b7472758f376b211c349d06158802f3a0a9a69`, 967.01 KiB y 193.88 KiB gzip. Coincidieron 39 de 39 archivos, variables, bindings, nombres de los cuatro secretos, crons y observabilidad. Portada y /health 200. Chromium anónimo a 390 y 1280 px comprobó la pantalla de acceso, los módulos y el ancho. Importación OpenPGP correcta. Mensajes, factor, sesiones y privacidad devolvieron 401 sin caché. Sin acceso privado real, prueba de entrega ni inferencia. No se midió el consumo de CPU en producción.
+
+## Candidato de organización
+
+TypeScript y 32 pruebas de autenticación y autorización aprobadas. Se amplió el caso de operaciones masivas con acceso entre buzones, solo lectura, archivado, favoritos, papelera, restauración, filtros combinados y caracteres literales. En el primer ensayo local de navegador se completaron la restauración, WebAuthn y OpenPGP. El clic de Responder en la prueba de dirección ambigua superó cinco segundos antes de llegar a los casos nuevos. Comprobar el resultado del ensayo completo en el CI del candidato.

@@ -2167,3 +2167,6 @@ button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
   .column-title-row { gap: 5px; }
   .column-title-row .assistant-toggle { padding-inline: 6px; }
 }
+.message-flags { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.message-flags button { min-height:38px; font-size:.84rem; }
+.message-flags [data-flag="unstar"] { color:var(--accent-hover); background:var(--accent-active); }

@@ -142,6 +142,41 @@ describe("bulk message actions", () => {
     const run = (action:string, selection=ids.slice(0,2), user=owner) => bulkUpdateMessages(new Request("https://mail.relnets.com/api/messages/bulk",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mailboxId:firstMailbox,ids:selection,action})}),env,principal(user));
     const list = async (folder:string) => (await listMessages(new Request(`https://mail.relnets.com/api/messages?mailboxId=${firstMailbox}&folder=${folder}`),env,principal(owner))).json<{messages:{id:string,isRead:boolean,isSpam:boolean}[],counts:{spam:number}}>();
     try {
+      for(const action of ["star","unstar","archive","unarchive"]) {
+        await expect(run(action,[ids[0],ids[2]])).rejects.toMatchObject({status:409});
+        await expect(run(action,[ids[1]],reader)).rejects.toMatchObject({status:403});
+      }
+      await env.WEBMAIL_DB.prepare("UPDATE messages SET subject=?,attachment_count=1,is_read=0 WHERE id=?")
+        .bind("Pago del 10%_neto",ids[0]).run();
+      const matches=async(q:string)=>{
+        const url=new URL("https://mail.relnets.com/api/messages");
+        url.search=new URLSearchParams({mailboxId:firstMailbox,folder:"archive",q}).toString();
+        const result=await (await listMessages(new Request(url),env,principal(reader))).json<{
+          totalCount:number;messages:{id:string;isArchived:boolean;isStarred:boolean}[];
+          counts:{starred:number;archive:number};
+        }>();
+        expect(result.messages.length).toBe(result.totalCount);
+        return result;
+      };
+      expect((await run("star",[ids[0]])).status).toBe(200);
+      expect((await run("archive")).status).toBe(200);
+      expect((await list("inbox")).messages.some(m=>ids.includes(m.id))).toBe(false);
+      const result=await matches('de:test@example.com asunto:"Pago del" con:adjuntos es:no-leído es:destacado');
+      expect(result.messages).toMatchObject([{id:ids[0],isArchived:true,isStarred:true}]);
+      expect(result.counts).toMatchObject({archive:2,starred:1});
+      expect((await matches("asunto:10%_neto")).totalCount).toBe(1);
+      expect((await matches("asunto:10%neto")).totalCount).toBe(0);
+      expect((await matches("de:other@example.com")).totalCount).toBe(0);
+      await run("trash",[ids[0]]);
+      expect((await list("starred")).messages).toHaveLength(0);
+      await expect(run("unarchive")).rejects.toMatchObject({status:409});
+      await run("restore",[ids[0]]);
+      expect((await matches("")).totalCount).toBe(2);
+      expect((await list("starred")).messages).toHaveLength(1);
+      await run("unstar",[ids[0]]);
+      await run("unarchive");
+      expect((await matches("")).totalCount).toBe(0);
+      expect((await list("starred")).messages).toHaveLength(0);
       await expect(run("read",[ids[0],ids[2]])).rejects.toMatchObject({status:409});
       expect((await list("inbox")).messages.filter(m=>ids.includes(m.id)).every(m=>!m.isRead)).toBe(true);
       await expect(run("spam",ids.slice(0,2),reader)).rejects.toMatchObject({status:403});

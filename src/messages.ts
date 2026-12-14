@@ -12,13 +12,15 @@ import {
   safeFilename
 } from "./utils";
 
-type Folder = "inbox" | "sent" | "trash" | "spam";
+type Folder = "inbox" | "sent" | "trash" | "spam" | "archive" | "starred";
 
 interface CountsRow {
   inbox: number;
   sent: number;
   trash: number;
   spam: number;
+  archive: number;
+  starred: number;
   unread: number;
 }
 
@@ -62,7 +64,7 @@ export async function listMessages(
   );
 
   const folder = (url.searchParams.get("folder") || "inbox") as Folder;
-  if (!["inbox", "sent", "trash", "spam"].includes(folder)) {
+  if (!["inbox", "sent", "trash", "spam", "archive", "starred"].includes(folder)) {
     return json({ error: "Invalid folder" }, 400);
   }
 
@@ -74,14 +76,31 @@ export async function listMessages(
 
   if (folder === "trash") {
     conditions.push("is_deleted = 1");
+  } else if (folder === "archive" || folder === "starred") {
+    conditions.push("is_deleted=0","is_spam=0",folder==="archive" ? "is_archived=1" : "is_starred=1");
   } else {
     conditions.push("is_deleted = 0", "is_spam = ?", "direction = ?");
+    if (folder !== "spam") conditions.push("is_archived=0");
     bindings.push(folder === "spam" ? 1 : 0, folder === "sent" ? "outbound" : "inbound");
   }
 
-  if (search) {
+  // Only fixed operators contribute SQL. Treat % and _ in user terms literally.
+  const freeText:string[]=[];
+  for (const part of search.match(/(?:de:|asunto:)?"[^"]*"|\S+/gi) || []) {
+    const key=part.toLowerCase();
+    if (key==="con:adjuntos") conditions.push("attachment_count>0");
+    else if (key==="es:no-leido" || key==="es:no-leído") conditions.push("is_read=0");
+    else if (key==="es:destacado") conditions.push("is_starred=1");
+    else if (/^(de|asunto):.+/i.test(part)) {
+      const value=part.slice(part.indexOf(":")+1).replace(/^"(.*)"$/,"$1");
+      if (!value) continue;
+      conditions.push(key.startsWith("de:") ? "sender LIKE ? ESCAPE '\\'" : "subject LIKE ? ESCAPE '\\'");
+      bindings.push(`%${escapeLike(value)}%`);
+    } else freeText.push(part);
+  }
+  if (freeText.length) {
     conditions.push("(subject LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' OR snippet LIKE ? ESCAPE '\\')");
-    const pattern = `%${escapeLike(search)}%`;
+    const pattern = `%${escapeLike(freeText.join(" "))}%`;
     bindings.push(pattern, pattern, pattern);
   }
 
@@ -100,7 +119,7 @@ export async function listMessages(
   const result = await env.WEBMAIL_DB.prepare(
     `SELECT id, mailbox_id, mailbox, direction, sender, reply_to, to_json, cc_json, bcc_json,
             subject, snippet, message_id, client_request_id, received_at,
-            raw_size, recipient_count, attachment_count, is_read, is_deleted, is_spam,
+            raw_size, recipient_count, attachment_count, is_read, is_deleted, is_spam, is_archived, is_starred,
             deleted_at, delivery_status, delivery_error, body_truncated
      FROM messages
      WHERE ${conditions.join(" AND ")}
@@ -116,11 +135,13 @@ export async function listMessages(
   ).bind(...countBindings).first<{ total: number }>();
   const counts = await env.WEBMAIL_DB.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 THEN 1 ELSE 0 END), 0) AS inbox,
-       COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 AND is_spam = 0 THEN 1 ELSE 0 END), 0) AS sent,
+       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 THEN 1 ELSE 0 END), 0) AS inbox,
+       COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 THEN 1 ELSE 0 END), 0) AS sent,
        COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 1 THEN 1 ELSE 0 END), 0) AS spam,
+       COALESCE(SUM(CASE WHEN is_deleted=0 AND is_spam=0 AND is_archived=1 THEN 1 ELSE 0 END),0) AS archive,
+       COALESCE(SUM(CASE WHEN is_deleted=0 AND is_spam=0 AND is_starred=1 THEN 1 ELSE 0 END),0) AS starred,
        COALESCE(SUM(CASE WHEN is_deleted = 1 THEN 1 ELSE 0 END), 0) AS trash,
-       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
+       COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
      FROM messages WHERE mailbox_id = ?`
   ).bind(mailbox.id).first<CountsRow>();
 
@@ -131,7 +152,7 @@ export async function listMessages(
     query: search,
     messages: page.map(messageDto),
     totalCount: total?.total ?? 0,
-    counts: counts ?? { inbox: 0, sent: 0, trash: 0, spam: 0, unread: 0 },
+    counts: counts ?? { inbox: 0, sent: 0, trash: 0, spam: 0, archive: 0, starred: 0, unread: 0 },
     nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null
   });
 }
@@ -203,6 +224,10 @@ export async function bulkUpdateMessages(request: Request, env: Env, principal: 
   const ids = [...new Set<string>(body.ids)];
   const mailbox = await requireMailboxRole(env, principal, body.mailboxId, ["owner", "member"]);
   const actions: Record<string, {sql:string; args:unknown[]; condition:string}> = {
+    archive: {sql:"is_archived=1",args:[],condition:"is_deleted=0 AND is_spam=0"},
+    unarchive: {sql:"is_archived=0",args:[],condition:"is_deleted=0 AND is_spam=0"},
+    star: {sql:"is_starred=1",args:[],condition:"is_deleted=0 AND is_spam=0"},
+    unstar: {sql:"is_starred=0",args:[],condition:"is_deleted=0 AND is_spam=0"},
     read: {sql:"is_read=1",args:[],condition:"1=1"},
     unread: {sql:"is_read=0",args:[],condition:"1=1"},
     trash: {sql:"is_deleted=1, deleted_at=COALESCE(deleted_at,?)",args:[new Date().toISOString()],condition:"is_deleted=0"},

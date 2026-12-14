@@ -386,3 +386,53 @@ describe("account session management", () => {
     expect((await list(current)).sessions).toHaveLength(1);
   });
 });
+
+describe("passkey session boundary", () => {
+  it("requires CSRF for enrollment and summaries", async () => {
+    const {password} = await createUser();
+    const {cookie} = await login("alice",password);
+    for (const path of ["/api/account/factor","/api/messages/"+crypto.randomUUID()+"/summary"]) {
+      const res=await dispatch(path,{method:"POST",headers:{cookie,origin:"https://mail.relead.com.mx",
+        "content-type":"application/json"},body:"{}"});
+      expect(res.status).toBe(403);
+    }
+  });
+  it("rejects sessions from legacy inserts and SSO, stale tickets and untrusted origins", async () => {
+    const {establishOidcSession} = await import("../src/auth");
+    const {id,password} = await createUser();
+    const rescue=randomToken();
+    const db=env.WEBMAIL_DB;
+    await db.prepare("INSERT INTO mail_passkeys VALUES(?,?,?,0,?,?)")
+      .bind(id,randomToken(),randomToken(),await sha256(rescue),new Date().toISOString()).run();
+    await expect(db.prepare(`INSERT INTO sessions(id,user_id,token_hash,csrf_token_hash,ip_hash,created_at,last_seen_at,expires_at)
+      VALUES(?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,randomToken(),"csrf","ip","a","b","c").run())
+      .rejects.toThrow(/Second factor required/);
+    const origin="https://mail.relnets.com";
+    await expect(establishOidcSession(new Request(origin),env,id)).rejects.toMatchObject({status:403});
+    expect((await login("alice",password)).response.status).toBe(403);
+    const post=async(path:string,body:unknown,site=origin)=>{
+      const ctx=createExecutionContext();
+      const response=await worker.fetch(new Request(origin+"/api/auth/"+path,{method:"POST",
+        headers:{origin:site,"content-type":"application/json"},body:JSON.stringify(body)}),env,ctx);
+      await waitOnExecutionContext(ctx);
+      return response;
+    };
+    const begin=async()=>{
+      const res=await post("login",{identifier:"alice",password});
+      expect(res.status).toBe(202);
+      expect(res.headers.has("set-cookie")).toBe(false);
+      return (await res.json<{ticket:string}>()).ticket;
+    };
+    const first=await begin();
+    const ticket=await begin();
+    expect((await post("factor",{ticket:first,recovery:rescue})).status).toBe(403);
+    expect((await post("factor",{ticket,recovery:rescue},"https://other.example")).status).toBe(403);
+    expect((await post("factor",{ticket,recovery:randomToken()})).status).toBe(403);
+    expect((await post("factor",{ticket,recovery:rescue})).status).toBe(403);
+    const stale=await begin();
+    await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(randomToken(),id).run();
+    expect((await post("factor",{ticket:stale,recovery:rescue})).status).toBe(403);
+    expect(await db.prepare("SELECT count(*) n FROM sessions").first("n")).toBe(0);
+    expect(await db.prepare("SELECT count(*) n FROM mail_passkeys").first("n")).toBe(1);
+  });
+});

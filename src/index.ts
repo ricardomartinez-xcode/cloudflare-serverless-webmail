@@ -1,3 +1,4 @@
+import { summarize } from "./intelligence";
 import { accountSessions } from "./account-sessions";
 import { storeInboundMessage } from "./inbound";
 import { privacyPreferences } from "./privacy";
@@ -5,6 +6,7 @@ import {
   authenticateRequest,
   cleanupAuthRecords,
   handleAuthenticatedAuth,
+  manageFactor,
   handlePublicAuth,
   isPublicAuthPath,
   requireCsrf
@@ -165,6 +167,8 @@ async function handleFetch(
       await requireCsrf(request, principal);
     }
 
+    if (url.pathname === "/api/account/factor") return manageFactor(request,env,principal);
+
     if (url.pathname === "/api/account/sessions") {
       return accountSessions(request, env, principal);
     }
@@ -188,6 +192,9 @@ async function handleFetch(
       if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return json({error:"application/json is required"},415);
       return bulkUpdateMessages(request, env, principal);
     }
+
+    const summary = url.pathname.match(/^\/api\/messages\/([a-f0-9-]{36})\/summary$/i);
+    if (summary && request.method === "POST") return summarize(request,env,principal,summary[1]);
 
     const messageMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)$/i);
     if (messageMatch) {

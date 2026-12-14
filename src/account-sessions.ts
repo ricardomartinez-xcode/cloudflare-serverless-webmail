@@ -34,7 +34,7 @@ export async function accountSessions(request: Request, env: Env, principal: Pri
       db.prepare(`SELECT action, created_at AS at FROM audit_logs
         WHERE (actor_user_id = ? AND action IN (
           'auth.login_succeeded','auth.oidc_login_succeeded','auth.logout','auth.logout_all',
-          'auth.session_revoked','auth.password_changed','auth.recovery_code_consumed'))
+          'auth.mfa_enabled','auth.mfa_removed','auth.mfa_recovered','auth.session_revoked','auth.password_changed','auth.recovery_code_consumed'))
         OR (resource_type = 'user' AND resource_id = ? AND action = 'auth.login_failed')
         ORDER BY created_at DESC, id DESC LIMIT 12`).bind(user.id, user.id)
     ]);

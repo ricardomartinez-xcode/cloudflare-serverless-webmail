@@ -7,6 +7,8 @@
   const folders = {
     inbox: { label: "Recibidos", emptyTitle: "Tu bandeja está al día", emptyText: "Los mensajes nuevos aparecerán aquí." },
     sent: { label: "Enviados", emptyTitle: "Todavía no hay enviados", emptyText: "Los correos que envíes aparecerán aquí." },
+    archive: { label:"Archivo", emptyTitle:"El archivo está vacío", emptyText:"Archiva un correo para quitarlo de la lista sin borrarlo." },
+    starred: { label:"Destacados", emptyTitle:"Todavía no hay destacados", emptyText:"Destaca un correo para encontrarlo aquí." },
     spam: { label: "Spam", emptyTitle: "No hay spam", emptyText: "Los mensajes que marques como spam aparecerán aquí." },
     trash: { label: "Papelera", emptyTitle: "La papelera está vacía", emptyText: "Los mensajes eliminados aparecerán aquí." }
   };
@@ -146,7 +148,7 @@
     selectedId: null,
     selectedMessage: null,
     nextCursor: null,
-    counts: { inbox: null, sent: null, trash: null, spam: null },
+    counts: { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null },
     listController: null,
     readerController: null,
     searchTimer: null,
@@ -156,6 +158,36 @@
     loadingList: false,
     loadingMore: false,
     navReturnFocus: null
+  };
+
+  const protection = window.mailProtection(apiFetch);
+  const assistant = window.mailAssistant({
+    state, api:apiFetch, canWrite:canBulk, mailbox:activeMailbox,
+    search(term) {
+      setMobileView("list");
+      elements.search.value=term;
+      elements.search.dispatchEvent(new Event("input"));
+    },
+    compose(draft,reply) {
+      openComposer(reply);
+      if (!elements.dialog.open) return;
+      if (!reply) {
+        elements.to.value=draft.to;
+        elements.subject.value=draft.subject;
+      }
+      if (draft.text) elements.text.value=draft.text + (reply ? "\n"+elements.text.value : "");
+    },
+    organize(action,ids) {
+      state.bulkIds=new Set(ids);
+      return applyBulk(action);
+    }
+  });
+  byId("ask-mail").onclick=assistant.open;
+  byId("show-factor").onclick = protection.manage;
+  byId("seal-text").onclick = () => {
+    if (state.composeFiles.length) return setComposeError("Retira los adjuntos antes de cifrar el texto.");
+    if (!elements.text.value.trim()) return setComposeError("Escribe el mensaje antes de cifrarlo.");
+    if (!elements.text.readOnly) protection.seal(elements.text);
   };
 
   class ApiError extends Error {
@@ -226,6 +258,8 @@
       receivedAt: String(message.receivedAt || message.received_at || message.createdAt || ""),
       isRead: Boolean(message.isRead ?? message.is_read),
       isDeleted: Boolean(message.isDeleted ?? message.is_deleted),
+      isArchived: Boolean(message.isArchived ?? message.is_archived),
+      isStarred: Boolean(message.isStarred ?? message.is_starred),
       isSpam: Boolean(message.isSpam ?? message.is_spam),
       deliveryStatus: String(message.deliveryStatus || message.delivery_status || ""),
       deliveryError: String(message.deliveryError || message.delivery_error || ""),
@@ -381,6 +415,8 @@
   }
 
   function showLogin(message) {
+    assistant.clear();
+    protection.clear();
     state.session = null;
     state.csrfToken = null;
     state.activeMailboxId = null;
@@ -651,9 +687,15 @@
     byId("bulk-clear").hidden = !selected;
     byId("bulk-clear").disabled = state.bulkBusy;
     byId("bulk-actions").hidden = !selected;
+    const picked = state.messages.filter(m=>state.bulkIds.has(m.id));
+    const allowFlags = !["spam","trash"].includes(state.folder);
     for (const button of document.querySelectorAll("[data-bulk]")) {
       const action = button.dataset.bulk;
-      button.hidden = (action === "spam" && state.folder !== "inbox") ||
+      button.hidden = (action==="star" && (!allowFlags || !picked.some(m=>!m.isStarred))) ||
+        (action==="unstar" && (!allowFlags || !picked.some(m=>m.isStarred))) ||
+        (action==="archive" && (!allowFlags || !picked.some(m=>!m.isArchived))) ||
+        (action==="unarchive" && (!allowFlags || !picked.some(m=>m.isArchived))) ||
+        (action === "spam" && state.folder !== "inbox") ||
         (action === "notspam" && state.folder !== "spam") ||
         (action === "restore" && state.folder !== "trash") ||
         (action === "trash" && state.folder === "trash");
@@ -683,7 +725,7 @@
     state.bulkBusy = true; syncBulk();
     try {
       const result = await apiFetch("/api/messages/bulk", {method:"POST",body:JSON.stringify({mailboxId:mailbox.id,ids,action})});
-      const labels = {read:"marcados como leídos", unread:"marcados como no leídos",trash:"movidos a la papelera",restore:"restaurados",spam:"movidos a Spam",notspam:"devueltos a Recibidos"};
+      const labels = {star:"destacados",unstar:"sin estrella",archive:"archivados",unarchive:"desarchivados",read:"marcados como leídos", unread:"marcados como no leídos",trash:"movidos a la papelera",restore:"restaurados",spam:"movidos a Spam",notspam:"devueltos a Recibidos"};
       showToast(`${result.updated} mensajes ${labels[action]}.`);
       if (activeMailbox()?.id === mailbox.id && state.folder === folder && state.query === query) {
         clearBulk();
@@ -721,7 +763,7 @@
     const sender = createElement("span", "message-sender", senderLabel(message));
     const date = createElement("time", "message-date", formatShortDate(message.receivedAt));
     date.dateTime = message.receivedAt;
-    const subject = createElement("span", "message-subject", message.subject);
+    const subject = createElement("span", "message-subject", (message.isStarred ? "★ " : "") + message.subject);
     const snippet = createElement("span", "message-snippet", message.snippet || "Sin vista previa");
     append(card, sender, date, subject, snippet, createDeliveryPill(message.deliveryStatus));
     card.addEventListener("click", () => selectMessage(message.id));
@@ -962,6 +1004,23 @@
     append(senderCopy, primary, details);
     append(senderRow, avatar, senderCopy);
     append(head, title, senderRow);
+    if (writable && !message.isDeleted && !message.isSpam) {
+      const flags=createElement("div","message-flags");
+      const flag=(action,label)=>{
+        const button=createElement("button","secondary-button",label);
+        button.type="button";
+        button.dataset.flag=action;
+        button.onclick=()=>{
+          if (!canBulk() || state.bulkBusy || state.selectedMessage!==message) return;
+          state.bulkIds=new Set([message.id]);
+          applyBulk(action);
+        };
+        flags.append(button);
+      };
+      flag(message.isStarred?"unstar":"star",message.isStarred?"★ Quitar estrella":"☆ Destacar");
+      flag(message.isArchived?"unarchive":"archive",message.isArchived?"Desarchivar":"Archivar");
+      head.append(flags);
+    }
 
     if (message.deliveryStatus === "failed" || message.deliveryStatus === "unknown") {
       const failed = createElement(
@@ -1009,6 +1068,11 @@
       body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
+    const ask=createElement("button","assistant-toggle","✦ Consultar al asistente");
+    ask.type="button";
+    ask.onclick=()=>assistant.open(message);
+    body.prepend(ask);
+    protection.reading(body,message,state.session?.summaries === true);
     window.mailReader?.warning(body, message, reader);
     append(article, toolbar, head, body);
 
@@ -1130,9 +1194,10 @@
     try {
       await patchMessage(message.id, { isDeleted: !restoring });
       state.messages = state.messages.filter((item) => item.id !== message.id);
-      incrementCount(state.folder, -1);
-      if (restoring) incrementCount(message.isSpam ? "spam" : message.direction === "outbound" ? "sent" : "inbox", 1);
-      else incrementCount("trash", 1);
+      const original=message.isSpam?"spam":message.isArchived?"archive":message.direction==="outbound"?"sent":"inbox";
+      incrementCount(original,restoring?1:-1);
+      if (message.isStarred && !message.isSpam) incrementCount("starred",restoring?1:-1);
+      incrementCount("trash",restoring?-1:1);
       state.selectedId = null;
       state.selectedMessage = null;
       renderCounts();
@@ -1180,6 +1245,8 @@
 
   function clearComposer() {
     elements.form.reset();
+    elements.text.readOnly = false;
+    byId("seal-text").textContent = "Cifrar texto con OpenPGP";
     state.composeFiles = [];
     state.composeRequestId = null;
     elements.selectedFiles.replaceChildren();
@@ -1287,6 +1354,8 @@
     ]) {
       control.disabled = sending;
     }
+    if (elements.text.readOnly) elements.attachments.disabled = true;
+    byId("seal-text").disabled = sending || elements.text.readOnly;
     elements.selectedFiles.querySelectorAll(".remove-file").forEach((button) => {
       button.disabled = sending;
     });
@@ -1323,6 +1392,9 @@
       setComposeError(`Revisa las direcciones del campo ${invalidRecipient.label}.`);
       invalidRecipient.field.focus();
       return;
+    }
+    if (state.composeFiles.length && elements.text.value.includes("-----BEGIN PGP MESSAGE-----")) {
+      return setComposeError("Los adjuntos no se cifran. Retíralos para enviar este texto.");
     }
     const fileError = validateFiles(state.composeFiles);
     if (fileError) {
@@ -1424,7 +1496,7 @@
   }
 
   function handleGlobalKeys(event) {
-    if (privacyDialog.open) return;
+    if (privacyDialog.open || byId("assistant").open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1507,6 +1579,9 @@
   const closeOthers = byId("revoke-others");
   const sessionRefresh = byId("session-refresh");
   const eventLabels = {
+    "auth.mfa_enabled":"Clave de acceso activada",
+    "auth.mfa_removed":"Clave de acceso desactivada",
+    "auth.mfa_recovered":"Código de rescate usado",
     "auth.login_succeeded": "Inicio de sesión",
     "auth.oidc_login_succeeded": "Inicio de sesión con SSO",
     "auth.login_failed": "Intento de acceso fallido",
@@ -1720,7 +1795,7 @@
       state.messages = [];
       state.selectedId = null;
       state.selectedMessage = null;
-      state.counts = { inbox: null, sent: null, trash: null, spam: null };
+      state.counts = { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null };
       renderCounts();
       showReaderPlaceholder();
       refreshPrivacy(state.session);
@@ -1741,7 +1816,7 @@
     setFormBusy(elements.loginForm, true);
     try {
       const challenge = elements.turnstileContainer.querySelector("[name='cf-turnstile-response']");
-      const result = await apiFetch("/api/auth/login", {
+      let result = await apiFetch("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({
           identifier: elements.loginIdentifier.value.trim(),
@@ -1749,9 +1824,11 @@
           turnstileToken: challenge ? challenge.value : ""
         })
       });
-      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
       elements.loginPassword.value = "";
+      if (result?.factor === "login") result = await protection.authenticate(result);
+      state.csrfToken = result?.csrfToken || null;
       await loadSession();
+      if (result?.recovered) showToast("Código usado. Registra otra clave de acceso en Seguridad y privacidad.");
     } catch (error) {
       setAuthMessage(error instanceof ApiError && error.status === 401
         ? "No se pudo iniciar sesión. Revisa el usuario y la contraseña. Si hubo varios intentos, espera antes de volver a intentar o utiliza un código de recuperación."
@@ -2460,7 +2537,7 @@
     state.messages = [];
     state.selectedId = null;
     state.selectedMessage = null;
-    state.counts = { inbox: null, sent: null, trash: null, spam: null };
+    state.counts = { inbox: null, sent: null, trash: null, spam: null, archive:null, starred:null };
     renderCounts();
     updateMailboxUi();
     showReaderPlaceholder();

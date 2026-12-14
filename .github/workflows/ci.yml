@@ -48,6 +48,8 @@ jobs:
         run: npm run db:local
       - name: Validate Worker bundle
         run: npm run deploy:dry-run
+      - name: Validate optional Workers AI binding without inference
+        run: npm run check:ai
       - name: Check public Mail endpoints
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         id: public_health

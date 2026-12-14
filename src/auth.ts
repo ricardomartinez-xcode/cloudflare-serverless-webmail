@@ -1,3 +1,4 @@
+import { beginFactor, findKey, finishFactor } from "./passkeys";
 import type { Principal, PrincipalMailbox, SessionRow, UserRow } from "./types";
 import {
   base64UrlToBytes,
@@ -203,7 +204,7 @@ async function csrfForSessionToken(token: string): Promise<string> {
   return keyedHash(token, "csrf", "webmail-csrf-v1");
 }
 
-async function createSession(request: Request, env: Env, userId: string): Promise<CreatedSession> {
+async function createSession(request: Request, env: Env, userId: string, factor = "", password: string|null = null): Promise<CreatedSession> {
   const id = crypto.randomUUID();
   const token = randomToken();
   const tokenHash = await sha256(token);
@@ -227,11 +228,15 @@ async function createSession(request: Request, env: Env, userId: string): Promis
     env.WEBMAIL_DB.prepare(
       `INSERT INTO sessions
         (id, user_id, token_hash, csrf_token_hash, ip_hash, user_agent,
-         created_at, last_seen_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, userId, tokenHash, csrfHash, ipHash, userAgent, now, now, expiresAt)
+         created_at, last_seen_at, expires_at, verified_factor)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE COALESCE((SELECT credential_id FROM mail_passkeys WHERE user_id=?),'')=?
+       AND EXISTS (SELECT 1 FROM users WHERE id=? AND status='active' AND (? IS NULL OR password_hash=?))`
+    ).bind(id, userId, tokenHash, csrfHash, ipHash, userAgent, now, now, expiresAt, factor,
+      userId,factor,userId,password,password)
   );
-  await env.WEBMAIL_DB.batch(statements);
+  const saved = await env.WEBMAIL_DB.batch(statements);
+  if (saved.at(-1)?.meta.changes !== 1) throw new HttpError(403,"Vuelve a iniciar sesión.","factor_required");
 
   const sessions = await env.WEBMAIL_DB.prepare(
     `SELECT id FROM sessions
@@ -387,11 +392,11 @@ async function recordLoginAttempt(
   env: Env,
   accountHash: string,
   ipHash: string,
-  outcome: "success" | "failed" | "blocked"
+  outcome: "success" | "failed" | "blocked", id:string = crypto.randomUUID()
 ): Promise<void> {
   await env.WEBMAIL_DB.prepare(
     "INSERT INTO login_attempts (id, account_hash, ip_hash, outcome, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(crypto.randomUUID(), accountHash, ipHash, outcome, isoNow()).run();
+  ).bind(id, accountHash, ipHash, outcome, isoNow()).run();
 }
 
 async function recentAttemptCount(
@@ -484,6 +489,13 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
     return loginFailure();
   }
 
+  const key = await findKey(env,user.id);
+  if (key) {
+    // Reserve a failed attempt until the one-time second step succeeds.
+    const ticket = randomToken();
+    await recordLoginAttempt(env, accountHash, ipHash, "failed", await sha256(ticket));
+    return beginFactor(request,env,"login",user,"",key,ticket);
+  }
   const iterations = passwordIterations(env);
   const now = isoNow();
   const statements: D1PreparedStatement[] = [
@@ -581,6 +593,7 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
     return json({ error: "El enlace no es válido o ya venció", code: "setup_token_invalid" }, 400);
   }
 
+  if (await findKey(env,user.id)) return json({ok:true,sessionCreated:false});
   try {
     const session = await createSession(request, env, user.id);
     await writeAudit(env, user.id, `auth.${setupToken.purpose}_completed`, "user", user.id, {}, session.ipHash);
@@ -653,6 +666,7 @@ async function handleSession(request: Request, env: Env, principal: Principal): 
   return json({
     csrfToken,
     user: principal.user,
+    summaries:env.MAIL_SUMMARY_ENABLED === "true" && !!env.AI,
     mailboxes: principal.mailboxes,
     sessionExpiresAt: principal.sessionExpiresAt,
     domain: env.MAIL_DOMAIN,
@@ -703,6 +717,7 @@ async function handleChangePassword(request: Request, env: Env, principal: Princ
   })) {
     throw new HttpError(400, "La contraseña actual no es válida", "current_password_invalid");
   }
+  const factor = await findKey(env,user.id);
   const password = await hashPassword(body.newPassword, passwordIterations(env));
   const now = isoNow();
   await env.WEBMAIL_DB.batch([
@@ -714,7 +729,7 @@ async function handleChangePassword(request: Request, env: Env, principal: Princ
       "UPDATE sessions SET revoked_at = ?, revocation_reason = 'password_changed' WHERE user_id = ? AND revoked_at IS NULL"
     ).bind(now, user.id)
   ]);
-  const session = await createSession(request, env, user.id);
+  const session = await createSession(request, env, user.id, factor?.credential_id, password.hash);
   await writeAudit(env, user.id, "auth.password_changed", "user", user.id, {}, session.ipHash);
   return jsonWithCookie({ ok: true, csrfToken: session.csrfToken }, 200,
     buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
@@ -774,9 +789,50 @@ export async function handlePublicAuth(request: Request, env: Env): Promise<Resp
   const path = new URL(request.url).pathname;
   if (request.method !== "POST") return null;
   if (path === "/api/auth/login") return handleLogin(request, env);
+  if (path === "/api/auth/factor") {
+    requireOrigin(request);
+    const body = await readJsonObject<{ticket:string}>(request);
+    const proof = await finishFactor(request,env,"login",body);
+    const session = await createSession(request,env,proof.id,proof.credential,proof.password);
+    const now = isoNow();
+    await env.WEBMAIL_DB.batch([
+      env.WEBMAIL_DB.prepare("UPDATE login_attempts SET outcome='success' WHERE id=?")
+        .bind(await sha256(body.ticket)),
+      env.WEBMAIL_DB.prepare(`UPDATE users SET failed_login_count=0, locked_until=NULL,
+        last_login_at=?, updated_at=? WHERE id=? AND password_hash=?`).bind(now,now,proof.id,proof.password)
+    ]);
+    await writeAudit(env,proof.id,"auth.login_succeeded","session",session.id,{mfa:true},session.ipHash);
+    return jsonWithCookie({ok:true,csrfToken:session.csrfToken,recovered:!proof.credential},200,
+      buildSessionCookie(session.token,session.expiresAt,sessionTtl(env)));
+  }
   if (path === "/api/auth/setup") return handleSetup(request, env);
   if (path === "/api/auth/recovery-code") return handleRecoveryCode(request, env);
   return null;
+}
+
+export async function manageFactor(request:Request,env:Env,principal:Principal):Promise<Response> {
+  const id = principal.user.id;
+  const key = await findKey(env,id);
+  if (request.method === "GET") return json({enabled:!!key});
+  if (request.method !== "POST") return json({error:"Método no permitido"},405);
+  const body = await readJsonObject<{purpose?:unknown;password?:unknown;ticket?:unknown}>(request);
+  if (body.purpose !== "enroll" && body.purpose !== "remove") throw new HttpError(400,"Acción no válida");
+  if (body.ticket) {
+    await finishFactor(request,env,body.purpose,body,principal.sessionId,id);
+    return json({enabled:body.purpose==="enroll"});
+  }
+  const account = await securityIdentifier(env,"account","factor:"+id);
+  if (await recentAttemptCount(env,"account_hash",account,new Date(Date.now()-900000).toISOString())>=5) {
+    throw new HttpError(429,"Espera antes de volver a intentarlo.");
+  }
+  const user = await env.WEBMAIL_DB.prepare("SELECT * FROM users WHERE id=? AND status='active'").bind(id).first<UserRow>();
+  if (!user?.password_hash || !user.password_salt || !await verifyPassword(body.password,{
+    hash:user.password_hash,salt:user.password_salt,algorithm:user.password_algorithm,iterations:user.password_iterations
+  })) {
+    await recordLoginAttempt(env,account,principal.ipHash,"failed");
+    throw new HttpError(403,"Verifica la contraseña actual.");
+  }
+  return beginFactor(request,env,body.purpose,user,principal.sessionId,key);
 }
 
 export async function handleAuthenticatedAuth(
@@ -801,7 +857,7 @@ export async function handleAuthenticatedAuth(
 }
 
 export function isPublicAuthPath(path: string): boolean {
-  return ["/api/auth/login", "/api/auth/setup", "/api/auth/recovery-code"].includes(path);
+  return ["/api/auth/factor", "/api/auth/login", "/api/auth/setup", "/api/auth/recovery-code"].includes(path);
 }
 
 export function setupLink(request: Request, token: string): string {
@@ -829,6 +885,8 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
   const nowValue = isoNow();
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
   await env.WEBMAIL_DB.batch([
+    env.WEBMAIL_DB.prepare("DELETE FROM mail_challenges WHERE expires_at<=?").bind(Date.now()),
+    env.WEBMAIL_DB.prepare("DELETE FROM mail_ai_usage WHERE day<?").bind(thirtyDaysAgo.slice(0,10)),
     env.WEBMAIL_DB.prepare("DELETE FROM login_attempts WHERE created_at < ?").bind(thirtyDaysAgo),
     env.WEBMAIL_DB.prepare("DELETE FROM oidc_auth_requests WHERE expires_at < ?").bind(nowValue),
     env.WEBMAIL_DB.prepare("DELETE FROM signup_rate_buckets WHERE expires_at < ?").bind(nowValue),

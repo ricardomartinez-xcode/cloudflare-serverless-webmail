@@ -15,6 +15,7 @@
   },
   "vars": {
     "ENVIRONMENT": "development",
+    "AUTH_PASSWORD_ITERATIONS": "100000",
     "MAIL_DOMAIN": "mailbox.test",
     "MAIL_DOMAINS": "mailbox.test",
     "EMAIL_ROUTING_MODE": "catch_all",

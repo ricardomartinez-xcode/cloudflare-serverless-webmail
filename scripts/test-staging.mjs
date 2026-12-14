@@ -51,6 +51,7 @@ try {
     });
     const response = await page.goto(origin, {waitUntil:"networkidle"});
     assert.equal(response.status(), 200);
+    assert.match(response.headers()["cache-control"], /private, no-store, no-transform/);
     assert.match(response.headers()["content-security-policy"], /object-src 'none'/);
     await page.locator("#login-identifier").waitFor({timeout:8000});
     assert.ok(await page.evaluate(() => window.DOMPurify?.isSupported && typeof window.mailReader?.mount === "function"));

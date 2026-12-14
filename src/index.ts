@@ -221,8 +221,8 @@ async function handleFetch(
 
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
-  const isHtml = url.pathname === "/" || url.pathname.endsWith(".html");
-  headers.set("cache-control", isHtml ? "private, no-store" : "private, max-age=3600");
+  const isHtml = headers.get("content-type")?.toLowerCase().startsWith("text/html") || url.pathname === "/" || url.pathname.endsWith(".html");
+  headers.set("cache-control", isHtml ? "private, no-store, no-transform" : "private, max-age=3600");
 
   return new Response(assetResponse.body, {
     status: assetResponse.status,

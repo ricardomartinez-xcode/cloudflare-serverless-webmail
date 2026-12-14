@@ -1,0 +1,45 @@
+{
+  "name": "relnets-mail-stage-20261214",
+  "main": "remote.js",
+  "compatibility_date": "2026-07-16",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "MAIL_DOMAIN": "mailbox.test",
+    "MAIL_DOMAINS": "mailbox.test",
+    "EMAIL_ROUTING_MODE": "catch_all",
+    "AUTH_TURNSTILE_ENABLED": "false",
+    "OIDC_ENABLED": "false",
+    "MAIL_SIGNUP_ENABLED": "false",
+    "SMTP2GO_ENABLED": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "WEBMAIL_DB",
+      "database_name": "relnets-mail-stage-20261214",
+      "database_id": "ec6d25a7-86f8-41f7-9d53-da9e307224f9",
+      "migrations_dir": "../migrations",
+      "remote": false
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MAIL_STORE",
+      "bucket_name": "relnets-mail-stage-20261214",
+      "remote": false
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}

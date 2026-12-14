@@ -3,7 +3,7 @@ import mail from "../src/index";
 
 const blocked = () => new Response(null, {status:404, headers:{"Cache-Control":"no-store"}});
 const allowed = new Set(["/", "/health", "/api/auth/config", "/api/auth/session", "/api/messages",
-  "/api/preferences/privacy", "/api/account/sessions", "/reader.js", "/app.js", "/styles.css",
+  "/api/preferences/privacy", "/api/account/sessions", "/reader.js", "/assistant.js", "/app.js", "/styles.css",
   "/hosting.js", "/hosting.css", "/purify.min.js", "/attachments.js", "/protection.js", "/openpgp-6.3.3.mjs", "/api/account/factor"]);
 
 export default {

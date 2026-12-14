@@ -13,7 +13,7 @@
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
     "check:ai": "node scripts/check-ai-bundle.mjs",
-    "check:ui": "node --check public/protection.js && node --check public/app.js && node scripts/check-email-reader.mjs",
+    "check:ui": "node --check public/assistant.js && node --check public/protection.js && node --check public/app.js && node scripts/check-email-reader.mjs",
     "test": "vitest run",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check": "npm run types && npm run typecheck && npm run check:ui && npm run test && npm run check:secrets",

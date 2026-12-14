@@ -367,13 +367,17 @@ describe("private mail summaries", () => {
       calls.push({name,input});
       return {response:calls.length===1 ? {summary:"<script>"} : '{"summary":"Reunión el jueves."}'};
     }}};
-    const run=(user=owner,consent=true,settings=ai)=>summarize(new Request("https://mail.relnets.com/",{
-      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent})
+    const run=(user=owner,consent=true,settings=ai,task?:string)=>summarize(new Request("https://mail.relnets.com/",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({consent,task})
     }),settings,principal(user,"admin"),id);
     try {
       await expect(run(owner,true,env)).rejects.toMatchObject({status:503});
       await expect(run(owner,false)).rejects.toMatchObject({status:400});
       await expect(run(other)).rejects.toMatchObject({status:403});
+      await expect(run(owner,true,ai,"send")).rejects.toMatchObject({status:400});
+      const reader=await insertUser("assistant-reader");
+      await membership(reader,firstMailbox,"readonly");
+      await expect(run(reader,true,ai,"reply")).rejects.toMatchObject({status:403});
       await env.MAIL_STORE.put(id,JSON.stringify({text:"-----BEGIN PGP MESSAGE-----"+"a".repeat(60)}));
       await expect(run()).rejects.toMatchObject({status:422});
       expect(calls).toHaveLength(0);
@@ -382,10 +386,12 @@ describe("private mail summaries", () => {
         html:"private-html",attachments:["private-file"]
       }));
       await expect(run()).rejects.toMatchObject({status:503});
-      expect(calls[0]).toMatchObject({name:model,input:{max_tokens:160,temperature:0}});
+      expect(calls[0]).toMatchObject({name:model,input:{max_tokens:512,temperature:0}});
       expect(JSON.stringify(calls)).not.toMatch(/private-|example.org|tools/);
-      expect(await (await run()).json()).toEqual({summary:"Reunión el jueves."});
-      const last=await Promise.allSettled([run(),run()]);
+      expect(await (await run(owner,true,ai,"tasks")).json()).toEqual({summary:"Reunión el jueves."});
+      expect(JSON.stringify(calls[1])).toContain("tareas y plazos");
+      const last=await Promise.allSettled([run(owner,true,ai,"reply"),run(owner,true,ai,"reply")]);
+      expect(JSON.stringify(calls[2])).toContain("Redacta una respuesta");
       expect(last.filter(r=>r.status==="fulfilled")).toHaveLength(1);
       await expect(run()).rejects.toMatchObject({status:429});
       for (let i=0;i<8;i++) {

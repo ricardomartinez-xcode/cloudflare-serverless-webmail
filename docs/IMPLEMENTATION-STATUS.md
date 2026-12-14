@@ -85,3 +85,9 @@ La autenticación dependía de la contraseña y no existía un segundo paso veri
 La activación de IA queda pendiente de verificación de consumo y prueba real con datos sintéticos. No hay binding activo ni inferencia facturable. La promoción requiere volver a comprobar Git, CI, Workers Builds, la recuperación de D1 actualizada y la contingencia de acceso compatible con MFA antes de migrar producción. No fusionar como cambio puramente documental. La rama incorpora código operativo.
 
 Último estado verificado a las 14:12 UTC. El ensayo de WebAuthn y OpenPGP en staging remoto terminó correctamente con autenticador virtual. Se retiró el acceso temporal y se confirmó la limpieza en D1. La versión de staging al cierre fue 949b748c-9929-4e6f-9eb5-0c02028f608d. Ver TEST-REPORT.md para el transporte usado y los límites del ensayo. La verificación de producción sigue pendiente para estas funciones.
+
+## Asistente de Mail · 14 de diciembre
+
+Continuación del PR 29 sobre 53dc7c7. public/assistant.js añade el diálogo conversacional al listado y al lector. public/app.js conecta el buscador, la selección, las respuestas y el envío existente. src/intelligence.ts incorpora tareas y respuestas con GPT-OSS 20B de Workers AI en lugar de Granite. Se confirmó el identificador en el catálogo de Cloudflare. El modo local funciona con la IA apagada. La consulta de suscripciones siguió devolviendo HTTP 403. El modelo no recibió datos y el binding de producción continúa ausente.
+
+No hay migraciones adicionales a 0010. El Worker de producción observado sigue en d96c939e-9e43-41c3-82c2-fce8e9600122. Para retirar el asistente revertir únicamente el commit del asistente y conservar las protecciones de autenticación de c5edf59. Repetir CI, validar el modelo en staging con datos sintéticos cuando se confirme el presupuesto y seguir DEPLOYMENT.md y ROLLBACK.md antes de promover.

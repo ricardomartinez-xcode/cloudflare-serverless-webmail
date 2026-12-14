@@ -7,13 +7,14 @@
     <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261214b">
+    <link rel="stylesheet" href="/styles.css?v=20261214c">
     <link rel="stylesheet" href="/hosting.css?v=20261130d">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/protection.js?v=20261214b" defer></script>
-    <script src="/app.js?v=20261214b" defer></script>
+    <script src="/protection.js?v=20261214c" defer></script>
+    <script src="/assistant.js?v=20261214c" defer></script>
+    <script src="/app.js?v=20261214c" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -183,6 +184,7 @@
               <h1 id="folder-title" tabindex="-1">Recibidos</h1>
               <p><span id="active-mailbox-label"></span> · <span id="folder-summary" aria-live="polite">Cargando mensajes…</span></p>
             </div>
+            <button type="button" id="ask-mail" class="assistant-toggle" aria-haspopup="dialog">✦ Asistente</button>
             <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Actualizar mensajes" title="Actualizar"><img src="/icons/refresh-cw.svg" alt=""></button>
           </div>
 
@@ -325,6 +327,18 @@
             <span class="button-progress" hidden>Enviando…</span>
           </button>
         </footer>
+      </form>
+    </dialog>
+
+    <dialog id="assistant" aria-labelledby="assistant-title">
+      <header><div><h2 id="assistant-title">✦ Asistente de Mail</h2><small id="assistant-mode"></small></div>
+        <button type="button" id="assistant-close" class="icon-button" aria-label="Cerrar asistente">×</button>
+      </header>
+      <div id="assistant-log" role="log" aria-live="polite" aria-label="Conversación"></div>
+      <div id="assistant-choices"></div>
+      <form id="assistant-form">
+        <input id="assistant-input" autocomplete="off" maxlength="2000" aria-label="Escribe al asistente" placeholder="¿Qué quieres hacer?" required>
+        <button class="primary-button" type="submit">Continuar</button>
       </form>
     </dialog>
 

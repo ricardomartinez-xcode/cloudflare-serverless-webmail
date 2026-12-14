@@ -159,6 +159,28 @@
   };
 
   const protection = window.mailProtection(apiFetch);
+  const assistant = window.mailAssistant({
+    state, api:apiFetch, canWrite:canBulk, mailbox:activeMailbox,
+    search(term) {
+      setMobileView("list");
+      elements.search.value=term;
+      elements.search.dispatchEvent(new Event("input"));
+    },
+    compose(draft,reply) {
+      openComposer(reply);
+      if (!elements.dialog.open) return;
+      if (!reply) {
+        elements.to.value=draft.to;
+        elements.subject.value=draft.subject;
+      }
+      if (draft.text) elements.text.value=draft.text + (reply ? "\n"+elements.text.value : "");
+    },
+    organize(action,ids) {
+      state.bulkIds=new Set(ids);
+      return applyBulk(action);
+    }
+  });
+  byId("ask-mail").onclick=assistant.open;
   byId("show-factor").onclick = protection.manage;
   byId("seal-text").onclick = () => {
     if (state.composeFiles.length) return setComposeError("Retira los adjuntos antes de cifrar el texto.");
@@ -389,6 +411,7 @@
   }
 
   function showLogin(message) {
+    assistant.clear();
     protection.clear();
     state.session = null;
     state.csrfToken = null;
@@ -1018,6 +1041,10 @@
       body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
+    const ask=createElement("button","assistant-toggle","✦ Consultar al asistente");
+    ask.type="button";
+    ask.onclick=()=>assistant.open(message);
+    body.prepend(ask);
     protection.reading(body,message,state.session?.summaries === true);
     window.mailReader?.warning(body, message, reader);
     append(article, toolbar, head, body);
@@ -1441,7 +1468,7 @@
   }
 
   function handleGlobalKeys(event) {
-    if (privacyDialog.open) return;
+    if (privacyDialog.open || byId("assistant").open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {

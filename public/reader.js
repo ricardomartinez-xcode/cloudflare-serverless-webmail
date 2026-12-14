@@ -18,6 +18,23 @@ window.mailReader = (() => {
     } catch { return null; }
   }
 
+  const mismatchWarning = "El enlace muestra un dominio diferente al destino";
+
+  function linkWarnings(url, text) {
+    const warnings = [];
+    const label = text.trim();
+    const display = destination(label.replace(/^http:\/\//i, "https://")) ||
+      (/^(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:[/?#]|$)/u.test(label) && destination("https://" + label));
+    const host = url.hostname.replace(/\.$/, "");
+    if (display && display.hostname.replace(/\.$/, "") !== host) {
+      warnings.push(mismatchWarning);
+    }
+    if (/(^|\.)xn--/.test(host)) warnings.push("Dominio internacionalizado");
+    if (/^(?:bit\.ly|t\.co|tinyurl\.com|is\.gd|t\.ly|cutt\.ly)$/.test(host)) warnings.push("Enlace acortado");
+    if (/^(?:\d+\.){3}\d+$|^\[/.test(host)) warnings.push("Dirección IP en lugar de un dominio");
+    return warnings;
+  }
+
   function filterStyle(node, style) {
     const allowed = [];
     for (const key of ["color", "background-color", "text-align", "font-weight", "font-style", "vertical-align"]) {
@@ -113,7 +130,8 @@ window.mailReader = (() => {
     }
     DOMPurify.sanitize(root, policy);
     const links = [];
-    let mismatch = false;
+    const warnings = [];
+    const htmlText = root.textContent.slice(0, 32000);
     const remote = [];
     const embedded = embeddedImages(message);
     let blocked = 0;
@@ -125,8 +143,7 @@ window.mailReader = (() => {
       if (node.localName === "a") {
         const url = destination(href);
         if (url && links.length < 100) {
-          const label = destination(node.textContent.trim());
-          if (label && label.hostname !== url.hostname) mismatch = true;
+          warnings.push(linkWarnings(url, node.textContent));
           links.push(url);
           node.append(" [" + links.length + "]");
         } else if (href) blocked++;
@@ -160,7 +177,7 @@ window.mailReader = (() => {
         "; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'" +
         '"><meta name="referrer" content="no-referrer"><body>' + markup;
     }
-    return { links, forms, mismatch, blocked, embedded, hosts, images: remote.length, documentFor };
+    return { links, forms, warnings, htmlText, blocked, embedded, hosts, images: remote.length, documentFor };
   }
 
   // Heuristic points, not a probability or an authentication verdict.
@@ -174,15 +191,18 @@ window.mailReader = (() => {
     const domain = address => address?.split("@").pop()?.toLowerCase();
     if (message.replyTo && message.sender && domain(message.sender) !== domain(message.replyTo)) {
       add(25, "La respuesta va a otro dominio");
+    } else if (message.replyTo && message.sender && message.replyTo !== message.sender) {
+      add(10, "La respuesta va a otra dirección del mismo dominio");
     }
-    const content = (message.subject || "") + " " + (message.text || "").slice(0, 32000);
+    const content = [(message.subject || "").slice(0, 1000), (message.text || "").slice(0, 32000),
+      reader.htmlText || ""].join(" ").normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "");
     if (/urgente?|inmediatamente|últim[oa] aviso|immediately/i.test(content)) add(10, "Lenguaje urgente");
     if (/contraseña|password|credenciales|código de acceso/i.test(content)) add(20, "Menciona credenciales");
     if (/transferencia|wire transfer|realiza el pago/i.test(content)) add(15, "Menciona pagos");
     if (reader.forms) add(20, "Incluye controles de formulario");
-    if (reader.mismatch) add(45, "El enlace muestra un dominio diferente al destino");
-    if (reader.links?.some(url => /(^|\.)xn--|^(bit\.ly|t\.co|tinyurl\.com)$/.test(url.hostname))) {
-      add(20, "Dominio internacionalizado o enlace corto");
+    // Count each distinct signal once, even when a newsletter repeats a link.
+    for (const reason of new Set((reader.warnings || []).flat())) {
+      add(reason === mismatchWarning ? 45 : 20, reason);
     }
     if (message.attachments?.some(file => /\.(exe|scr|js|vbs|cmd|bat|msi|docm|xlsm|lnk|ps1)$/i.test(file.filename?.trim()))) {
       add(40, "Extensión ejecutable o con posibles macros");
@@ -289,9 +309,11 @@ window.mailReader = (() => {
         const link = document.createElement("button");
         link.type = "button";
         link.className = "secondary-button";
-        link.textContent = "[" + (i + 1) + "] " + url.hostname;
+        const issues = reader.warnings[i].join(" · ");
+        const caution = issues ? "Atención: " + issues + "\n" : "";
+        link.textContent = "[" + (i + 1) + "] " + url.hostname + (issues ? " · " + issues : "");
         link.onclick = () => {
-          if (confirm("Destino externo: " + url.hostname + "\nPuede redirigirte a otro sitio. ¿Abrir?")) window.open(url.href, "_blank", "noopener,noreferrer");
+          if (confirm(caution + "Destino externo: " + url.hostname + "\nPuede redirigirte a otro sitio. ¿Abrir?")) window.open(url.href, "_blank", "noopener,noreferrer");
         };
         list.append(link);
         const cleaned = profile === "compatibility" ? null : withoutCampaign(url);
@@ -301,7 +323,7 @@ window.mailReader = (() => {
           alternative.className = "secondary-button";
           alternative.textContent = "Abrir sin parámetros publicitarios";
           alternative.onclick = () => {
-            if (confirm("Se abrirá " + cleaned + " sin parámetros. ¿Continuar?")) {
+            if (confirm(caution + "Se abrirá " + cleaned + " sin parámetros. ¿Continuar?")) {
               window.open(cleaned, "_blank", "noopener,noreferrer");
             }
           };

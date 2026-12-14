@@ -70,3 +70,13 @@ El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-se
 | Vitest, TypeScript, check:ui y check:secrets | Pasaron | 55/55 en ocho archivos con un proceso. Sin prueba real de entregabilidad ni medición de precisión. |
 | Dry-run | Pasó | Worker 252.49 KiB y gzip 59.73 KiB, sin variación. Los cambios del navegador son assets separados. Sin medición de latencia. |
 | Árbol temporal e5a462d con e1fbd4c y 803d907 | Pasó | TypeScript, lector y staging a ambos tamaños, 61/61 en nueve archivos. Sin merge ni autenticación federada real. |
+
+## Reconciliación de producción · 14 diciembre 2026
+
+| Comprobación | Resultado | Evidencia y límites |
+| --- | --- | --- |
+| Compilación de bb8ffa5 | Coincide | git archive, npm ci sin scripts, Node 24.15.0 y Wrangler 4.111.0 en directorio aislado. Dry-run de 246324 bytes, gzip 54.61 KiB. SHA-256 065cfd85d8364dd33b5b0e6608c523b1323a8ff4039b961c50ed94e93d77664f para el módulo local y remoto. |
+| Versión 5d2341f9 | Estable | Última versión y activa al 100% con el mismo despliegue antes y después. Coinciden runtime, bindings revisados, variables, presencia de secretos requeridos, tareas y observabilidad declarada. No se validó el valor de ningún secreto. |
+| Archivos de bb8ffa5 | 27/28 idénticos | La primera comprobación con cliente genérico no validó archivos, con 403 observado para app.js. Con identificación explícita del verificador, solo difiere index.html. La portada pasa de 25179 a 25546 bytes. Una etiqueta adicional de static.cloudflareinsights.com y su salto de línea explican los 367 bytes. La respuesta conserva script-src limitado al propio origen y challenges.cloudflare.com. No se comprobó ejecución de analítica. |
+| Pruebas sin red | 6/6 | python3 -B scripts/test_verify_release.py. Módulo alterado o extra, versión equivocada o dividida, desvíos de configuración, archivos transformados, fallo de lectura y redirecciones. check:secrets correcto. |
+| Recuperación | Parcial | D1 devolvió un marcador en la consulta de solo lectura. Sin restauración real ni verificación de R2. |

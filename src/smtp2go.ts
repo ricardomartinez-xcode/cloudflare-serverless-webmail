@@ -50,7 +50,7 @@ export async function sendSmtp2go(env: Env, message: Smtp2goMessage, fetcher: ty
   if (!smtp2goEnabled(env, message.from)) throw new Error("smtp2go_disabled");
   const response = await fetcher("https://api.smtp2go.com/v3/email/send", {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
@@ -70,7 +70,10 @@ export async function sendSmtp2go(env: Env, message: Smtp2goMessage, fetcher: ty
       })) } : {})
     })
   });
-  if (!response.ok) throw new Error("smtp2go_response_unconfirmed");
+  if (!response.ok) {
+    await response.body?.cancel().catch(()=>{});
+    throw new Error("smtp2go_response_unconfirmed");
+  }
   const body = await response.json<{data?: {succeeded?: number; failed?: number; email_id?: string}}>();
   const data = body.data;
   if (!data || data.failed !== 0 || data.succeeded !== message.to.length + message.cc.length + message.bcc.length ||
@@ -85,7 +88,7 @@ export async function smtp2goCycle(env:Env,fetcher:typeof fetch=fetch):Promise<{
   if(!env.SMTP2GO_API_KEY)return null;
   try{
     const r=await fetcher("https://api.smtp2go.com/v3/stats/email_cycle",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(8000),
       headers:{"Content-Type":"application/json","Accept":"application/json","X-Smtp2go-Api-Key":env.SMTP2GO_API_KEY},
       body:"{}"
     });

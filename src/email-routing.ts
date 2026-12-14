@@ -107,7 +107,7 @@ export class CloudflareEmailRoutingClient {
           "content-type": "application/json",
           ...(init.headers || {})
         },
-        redirect: "error",
+        redirect: "manual",
         signal: controller.signal
       });
     } catch (error) {
@@ -119,6 +119,14 @@ export class CloudflareEmailRoutingClient {
       clearTimeout(timeout);
     }
 
+    // Workers with the pinned compatibility date reject redirect:"error"
+    // before sending. Manual mode never follows; treat redirects as unconfirmed.
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(()=>{});
+      throw new EmailRoutingError("Email Routing returned a redirect", {
+        status: response.status, retryable: false, uncertain: init.method === "POST"
+      });
+    }
     let envelope: ApiEnvelope<T> = {};
     try {
       envelope = await response.json<ApiEnvelope<T>>();

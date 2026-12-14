@@ -27,7 +27,8 @@ describe("message-scoped external image proxy",()=>{
     const origin=(async(input,init)=>{
       count++;
       expect(input).toBe("https://mail-engine.relnets.com/v1/image");
-      expect(init?.redirect).toBe("error");
+      expect(init?.redirect).toBe("manual");
+      expect(new Request(input,init).redirect).toBe("manual");
       expect(JSON.parse(String(init?.body))).toEqual({url});
       return new Response(png,{headers:{"Content-Type":"image/png"}});
     }) as typeof fetch;
@@ -42,6 +43,14 @@ describe("message-scoped external image proxy",()=>{
       expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toContain("no-store");
       expect(r.headers.get("x-raster-type")).toBe("image/png");expect(new Uint8Array(await r.arrayBuffer())).toEqual(png);
       expect(count).toBe(1);
+      let redirects=0;
+      const redirect=(async(input,init)=>{
+        redirects++;
+        expect(new Request(input,init).redirect).toBe("manual");
+        return new Response(null,{status:307,headers:{Location:"https://untrusted.example.test/"}});
+      }) as typeof fetch;
+      expect((await imageProxy(request(),id,configured,principal,redirect)).status).toBe(503);
+      expect(redirects).toBe(1);
       await env.WEBMAIL_DB.prepare("UPDATE mail_proxy_budget SET attempts=12 WHERE bucket=?").bind("user:"+user).run();
       expect((await imageProxy(request(),id,configured,principal,origin)).status).toBe(429);
       expect(count).toBe(1);

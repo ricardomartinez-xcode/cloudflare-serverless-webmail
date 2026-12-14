@@ -67,7 +67,7 @@ export async function imageProxy(request:Request,id:string,env:Env,principal:Pri
     const body=JSON.parse(await stored.text());
     if(typeof body.html!=="string"||!await containsRemoteImage(body.html,url))return json({error:"Imagen no autorizada"},403);
     if(!await reserve(env,"user:"+principal.user.id,12)||!await reserve(env,"global",60))return json({error:"Límite diario de imágenes alcanzado"},429);
-    const r=await fetcher(HOST,{method:"POST",redirect:"error",signal:AbortSignal.timeout(25_000),
+    const r=await fetcher(HOST,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(25_000),
       headers:{"Authorization":"Bearer "+env.MAIL_ENGINE_TOKEN,"CF-Access-Client-Id":env.MAIL_ENGINE_ACCESS_CLIENT_ID,"CF-Access-Client-Secret":env.MAIL_ENGINE_ACCESS_CLIENT_SECRET,"Content-Type":"application/json","Accept":"image/png"},
       body:JSON.stringify({url})});
     if(r.status!==200||r.headers.get("content-type")?.split(";")[0].trim()!=="image/png"){await r.body?.cancel().catch(()=>{});return denied();}

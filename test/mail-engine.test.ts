@@ -61,7 +61,13 @@ const syntheticEnv = new Proxy(runtime as Env,{get(target,property,receiver) {
 
 describe("persistent engine diagnostics and quarantine",()=>{
   async function mockOrigin(url:RequestInfo|URL,init?:RequestInit) {
-    if (String(url).endsWith("/health")) return reply({ok:true,scannerConfigured:true});
+    if (String(url).endsWith("/health")) {
+      const req=new Request(url,init);
+      expect(req.method).toBe("POST");
+      expect(req.redirect).toBe("manual");
+      expect(await req.text()).toBe("{}");
+      return reply({ok:true,scannerConfigured:true});
+    }
     const bytes=init?.body as ArrayBuffer;
     const content=new TextDecoder().decode(bytes);
     if (content.includes("EICAR-STANDARD")) expect(bytes.byteLength).toBe(68);

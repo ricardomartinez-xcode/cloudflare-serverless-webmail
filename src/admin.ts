@@ -1,3 +1,4 @@
+import { smtp2goCycle } from "./smtp2go";
 import { readEngineProbe, runEngineProbe } from "./mail-engine";
 import type { GlobalRole, MailboxRole, Principal, UserRow } from "./types";
 import {
@@ -642,6 +643,17 @@ export async function handleAdminRequest(
   if (!path.startsWith("/api/admin/")) return null;
   requireAdmin(principal);
 
+  if (path === "/api/admin/smtp2go" && request.method==="POST") {
+    await requireCsrf(request,principal);
+    if(!env.SMTP2GO_API_KEY)return json({configured:false,enabled:false,cycle:null});
+    const now=Math.floor(Date.now()/1000);
+    const claimed=await env.WEBMAIL_DB.prepare(
+      "INSERT INTO mail_smtp2go_probe(id,attempted_at) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE attempted_at<=? RETURNING id"
+    ).bind(now,now-60).first();
+    if(!claimed)return json({error:"Diagnóstico limitado a una vez por minuto."},429);
+    const cycle=await smtp2goCycle(env);
+    return json({configured:true,enabled:env.SMTP2GO_ENABLED==="true",cycle},cycle?200:503);
+  }
   if (path === "/api/admin/mail-engine" && request.method === "GET") {
     return json({result:await readEngineProbe(env),scanEnabled:env.MAIL_ENGINE_SCAN_ENABLED==="true"});
   }

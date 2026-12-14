@@ -79,3 +79,30 @@ export async function sendSmtp2go(env: Env, message: Smtp2goMessage, fetcher: ty
   }
   return {messageId: data.email_id};
 }
+
+// Read-only, fixed endpoint. Never display or log a provider response body.
+export async function smtp2goCycle(env:Env,fetcher:typeof fetch=fetch):Promise<{used:number;remaining:number;maximum:number}|null>{
+  if(!env.SMTP2GO_API_KEY)return null;
+  try{
+    const r=await fetcher("https://api.smtp2go.com/v3/stats/email_cycle",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
+      headers:{"Content-Type":"application/json","Accept":"application/json","X-Smtp2go-Api-Key":env.SMTP2GO_API_KEY},
+      body:"{}"
+    });
+    if(!r.ok||!r.body){await r.body?.cancel().catch(()=>{});return null;}
+    const reader=r.body.getReader(),data=new Uint8Array(4096);
+    let n=0;
+    try{
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)break;
+        if(n+value.length>data.length){await reader.cancel();return null;}
+        data.set(value,n);n+=value.length;
+      }
+    }finally{reader.releaseLock()}
+    const d=JSON.parse(new TextDecoder().decode(data.subarray(0,n)))?.data;
+    if(!d||d.cycle_max!==1000||!Number.isSafeInteger(d.cycle_used)||!Number.isSafeInteger(d.cycle_remaining)||
+       d.cycle_used<0||d.cycle_remaining<0||d.cycle_used+d.cycle_remaining!==d.cycle_max)return null;
+    return {used:d.cycle_used,remaining:d.cycle_remaining,maximum:d.cycle_max};
+  }catch{return null;}
+}

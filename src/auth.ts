@@ -666,6 +666,8 @@ async function handleSession(request: Request, env: Env, principal: Principal): 
   return json({
     csrfToken,
     user: principal.user,
+    imageProxy:env.MAIL_IMAGE_PROXY_ENABLED === "true",
+    smtp2go:env.SMTP2GO_ENABLED === "true",
     summaries:env.MAIL_SUMMARY_ENABLED === "true" && !!env.AI,
     mailboxes: principal.mailboxes,
     sessionExpiresAt: principal.sessionExpiresAt,
@@ -886,6 +888,7 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
   await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare("DELETE FROM mail_challenges WHERE expires_at<=?").bind(Date.now()),
+    env.WEBMAIL_DB.prepare("DELETE FROM mail_proxy_budget WHERE day<?").bind(thirtyDaysAgo.slice(0,10)),
     env.WEBMAIL_DB.prepare("DELETE FROM mail_ai_usage WHERE day<?").bind(thirtyDaysAgo.slice(0,10)),
     env.WEBMAIL_DB.prepare("DELETE FROM login_attempts WHERE created_at < ?").bind(thirtyDaysAgo),
     env.WEBMAIL_DB.prepare("DELETE FROM oidc_auth_requests WHERE expires_at < ?").bind(nowValue),

@@ -85,3 +85,17 @@ describe("SMTP2GO transport, no live requests", () => {
   });
 
 });
+
+import { smtp2goCycle } from "../src/smtp2go";
+describe("SMTP2GO live-quota response validation without sending",()=>{
+  it("accepts only the expected free-plan counter",async()=>{
+    const mock=vi.fn().mockResolvedValue(Response.json({data:{cycle_max:1000,cycle_used:100,cycle_remaining:900}}));
+    expect(await smtp2goCycle(configured,mock as typeof fetch)).toEqual({used:100,remaining:900,maximum:1000});
+    expect(mock.mock.calls[0][0]).toBe("https://api.smtp2go.com/v3/stats/email_cycle");
+    expect(mock.mock.calls[0][1].redirect).toBe("error");
+    for(const data of [{cycle_max:10000,cycle_used:0,cycle_remaining:10000},{cycle_max:1000,cycle_used:1,cycle_remaining:1000},{cycle_max:1000,cycle_used:-1,cycle_remaining:1001}]){
+      expect(await smtp2goCycle(configured,async()=>Response.json({data}))).toBeNull();
+    }
+    expect(await smtp2goCycle(configured,async()=>new Response("x".repeat(5000)))).toBeNull();
+  });
+});

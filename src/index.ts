@@ -1,3 +1,4 @@
+import { imageProxy } from "./image-proxy";
 import { runEngineProbe } from "./mail-engine";
 import { retryQuarantine } from "./mail-quarantine";
 import { summarize } from "./intelligence";
@@ -99,9 +100,9 @@ async function adminEnv(request: Request, env: Env): Promise<Env> {
   return scopedMailDomain(env, domain);
 }
 
-function withSecurityHeaders(response: Response, request: Request): Response {
+function withSecurityHeaders(response: Response, request: Request, env:Env): Response {
   const headers = new Headers(response.headers);
-  headers.set("content-security-policy", CSP);
+  headers.set("content-security-policy", env.MAIL_IMAGE_PROXY_ENABLED==="true" ? CSP.replace("img-src 'self' https: data:", "img-src 'self' data:") : CSP);
   headers.set("cross-origin-opener-policy", "same-origin");
   headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()");
@@ -213,6 +214,9 @@ async function handleFetch(
       return json({ error: "Method not allowed" }, 405);
     }
 
+    const proxyMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)\/remote-image$/i);
+    if (proxyMatch && request.method==="POST") return imageProxy(request,proxyMatch[1],env,principal);
+
     const inlineMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)\/inline\/([a-f0-9-]+)$/i);
     if (inlineMatch) {
       if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
@@ -243,13 +247,13 @@ async function handleFetch(
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
-      return withSecurityHeaders(await handleFetch(request, env, ctx), request);
+      return withSecurityHeaders(await handleFetch(request, env, ctx), request, env);
     } catch (error) {
       if (error instanceof HttpError) {
-        return withSecurityHeaders(json({ error: error.message, code: error.code }, error.status), request);
+        return withSecurityHeaders(json({ error: error.message, code: error.code }, error.status), request, env);
       }
       console.error("request_failed");
-      return withSecurityHeaders(json({ error: "Internal server error" }, 500), request);
+      return withSecurityHeaders(json({ error: "Internal server error" }, 500), request, env);
     }
   },
 

@@ -105,7 +105,20 @@ def rasterize(data):
         raise Rejected("invalid_image") from exc
 
 def fetch_image(url):
+    # Separate origin-side policy from the Worker's message authorization.
+    # Default closed: operator must approve exact hosts and egress isolation.
+    allowed={h.strip().lower() for h in os.environ.get("MAIL_IMAGE_HOST_ALLOWLIST","").split(",") if h.strip()}
+    if not isinstance(url,str) or not 1<=len(url)<=4096:
+        raise Rejected("invalid_destination")
+    try:
+        candidate=urlsplit(url).hostname
+    except (ValueError,TypeError):
+        raise Rejected("invalid_destination")
+    if os.environ.get("MAIL_IMAGE_EGRESS_VERIFIED")!="true" or not candidate or candidate.lower() not in allowed:
+        raise Rejected("image_origin_not_allowed")
     host,addresses,path=resolve_url(url)
+    if host not in allowed:
+        raise Rejected("image_origin_not_allowed")
     connection=PinnedHTTPS(host,addresses[0])
     try:
         connection.request("GET",path,headers={"Accept":"image/png,image/jpeg,image/webp,image/gif",

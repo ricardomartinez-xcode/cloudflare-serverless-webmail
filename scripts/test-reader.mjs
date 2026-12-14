@@ -79,6 +79,30 @@ try {
     await Promise.all([page.waitForEvent("requestfailed",{predicate: req => req.url() === "https://assets.test/banner.png",timeout:12000}),page.locator(".reader-controls > button").click()]);
     await page.waitForLoadState("load");
     assert.deepEqual(requests, ["https://assets.test/banner.png"]);
+    // Explicit proxy consent produces data URLs only; a failed proxy never falls back.
+    requests.length=0;
+    await page.evaluate(()=>{
+      const body=document.querySelector("main");
+      body.replaceChildren();
+      const frame=document.createElement("iframe");
+      window.proxyAttempts=[];
+      window.mailReader.mount(body,frame,
+        '<img src="https://assets.test/logo.png"><img src="https://assets.test/missing.png">',{},"balanced",async url=>{
+        window.proxyAttempts.push(url);
+        if(url.endsWith("missing.png"))return new Response(null,{status:503});
+        const raw=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
+        return new Response(raw,{headers:{"x-raster-type":"image/png"}});
+      });
+      body.append(frame);
+    });
+    assert.deepEqual(await page.evaluate(()=>window.proxyAttempts),[]);
+    page.once("dialog",d=>d.accept());
+    await page.getByRole("button",{name:/Cargar imágenes mediante proxy/}).click();
+    await frame.locator("img[src^='data:image/png']").waitFor({timeout:12000});
+    await page.getByText(/Imágenes no disponibles mediante proxy: 1/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.proxyAttempts),["https://assets.test/logo.png","https://assets.test/missing.png"]);
+    assert.deepEqual(requests,[]);
+    assert.equal(await frame.locator("img[src^='https:']").count(),0);
     // The CID never becomes a network address. Only the matching attachment ID is requested.
     requests.length = 0;
     const id = "80000000-0000-4000-8000-000000000001";

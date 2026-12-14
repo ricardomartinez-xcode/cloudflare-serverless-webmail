@@ -1,5 +1,5 @@
 import { planInternalMail, prepareInternalCopies } from "./internal-mail";
-import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go } from "./smtp2go";
+import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go, smtp2goCycle } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
 import type { Principal } from "./types";
@@ -203,6 +203,13 @@ export async function sendMessage(
 
   const internalTargets = await planInternalMail(env, [...to,...cc,...bcc]);
   const useSmtp2go = !internalTargets && smtp2goEnabled(env, from);
+  if (useSmtp2go) {
+    if (formString(form,"smtp2goConsent")!=="yes") return json({code:"smtp2go_consent_required",error:"Confirma que los destinatarios tienen una relación legítima contigo o han solicitado el mensaje."},400);
+    // A provider-side check supplements the atomic local reservation. It is not
+    // a substitute for the provider's hard free-plan limit.
+    const cycle=await smtp2goCycle(env);
+    if (!cycle || cycle.remaining-totalRecipients<100) return json({code:"smtp2go_quota",error:"Cuota externa no disponible o reserva mensual alcanzada."},429);
+  }
   await limitSignupSend(env, principal.user.id, totalRecipients);
   const replyToCandidate = normalizeAddress(formString(form, "replyTo"));
   if (replyToCandidate && !isValidAddress(replyToCandidate)) {

@@ -8,12 +8,13 @@ export async function verifyPrivacyPanel(page, origin, width) {
   let conflict = false;
   let unavailable = false;
   const message = {
-    id:"abc", subject:"Informe", sender:"sender@example.test", isRead:true, hasHtml:true,
+    id:"abc", subject:"Informe", sender:"sender@example.test", replyTo:"support@other.test", direction:"inbound", receivedAt:"2026-12-14T01:02:03Z", isRead:true, hasHtml:true,
     text:"Informe de prueba", html:'<p>Informe</p><img src="https://assets.test/example.png"><a href="https://news.test/?utm_source=email">Inicio</a>'
   };
+  let role = "owner";
   await page.route(origin + "/api/auth/session", route => route.fulfill({json:{
     user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
-    mailboxes:[{id:"abc",address:"test@mailbox.test",role:"readonly",status:"active"}]
+    mailboxes:[{id:"abc",address:"test@mailbox.test",role,status:"active"}]
   }}));
   await page.route(origin + "/api/messages?*", route => route.fulfill({json:{messages:[message],totalCount:1}}));
   await page.route(origin + "/api/messages/abc", route => route.fulfill({json:message}));
@@ -97,6 +98,17 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await page.locator(".message-card").first().click({timeout:5000});
   await page.locator(".message-body pre").waitFor({timeout:5000});
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
+  const reply = page.getByRole("button",{name:"Responder",exact:true});
+  let prompt;
+  page.once("dialog", d => { prompt = d.message(); return d.dismiss(); });
+  await reply.click({timeout:5000});
+  assert.match(prompt, /sender@example\.test\nDestino: support@other\.test/);
+  assert.ok(await page.locator("#composer-dialog").isHidden());
+  page.once("dialog", d => d.accept());
+  await reply.click({timeout:5000});
+  assert.equal(await page.locator("#compose-to").inputValue(),"support@other.test");
+  await page.keyboard.press("Escape");
+  await page.locator("#composer-dialog").waitFor({state:"hidden",timeout:5000});
   await page.locator(".html-toggle").click();
   assert.equal(await page.locator(".message-html-frame").getAttribute("sandbox"),"");
   assert.ok(await page.locator(".message-html-frame").isVisible());
@@ -123,7 +135,26 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await page.getByText(/No se pudo leer tu perfil/).waitFor({timeout:5000});
   assert.equal(await page.locator("#privacy-save").isDisabled(),true);
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
+  // The native close event is dispatched after the dialog becomes hidden.
+  await page.evaluate(() => {
+    window.privacyClosed = new Promise(resolve =>
+      document.getElementById("privacy-dialog").addEventListener("close", () => resolve(true), {once:true}));
+  });
   await page.locator("#privacy-close").click();
-  await page.locator("#privacy-dialog").waitFor({state:"hidden",timeout:5000});
-  console.log("Privacy UI OK",width);
+  await page.waitForFunction(() => window.privacyClosed, null, {timeout:5000});
+  assert.ok(await page.locator("#privacy-dialog").isHidden());
+  unavailable = false;
+  conflict = false;
+  message.replyTo = "first@example.test;second@example.test";
+  await page.reload({waitUntil:"networkidle"});
+  await page.locator(".message-card").first().click({timeout:5000});
+  await reply.click({timeout:5000});
+  await page.getByText(/Dirección de respuesta ambigua/).waitFor({timeout:5000});
+  assert.ok(await page.locator("#composer-dialog").isHidden());
+  role = "readonly";
+  await page.reload({waitUntil:"networkidle"});
+  await page.locator(".message-card").first().click({timeout:5000});
+  await page.locator(".message-body pre").waitFor({state:"attached",timeout:5000});
+  assert.ok(await reply.isHidden());
+  console.log("Privacy and reply UI OK",width);
 }

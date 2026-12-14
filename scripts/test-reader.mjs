@@ -39,13 +39,36 @@ try {
       window.mailReader.warning(body, {direction:"inbound",sender:"a@test",replyTo:"b@other.test"}, reader);
       window.open = url => { window.opened = url; };
     });
+    const signals = await page.evaluate(() => {
+      const analyze = html => {
+        const reader = window.mailReader.mount(document.createElement("div"), document.createElement("iframe"),
+          html, {}, "maximum");
+        return window.mailReader.assess({text:"Boletín"}, reader);
+      };
+      return [
+        analyze('<p>URGENTE confirma tu contra&#8203;seña</p><a href="https://other.test/">bank.test</a>'),
+        analyze('<a href="https://bit.ly/demo">Ver</a>'.repeat(3)),
+        analyze('<a href="https://café.test">Ver</a><a href="https://192.0.2.1">Ver</a>'),
+        analyze('<a href="https://news.test/">NEWS.TEST</a><script>password</script>'),
+        window.mailReader.assess({sender:"aa@test.test",replyTo:"bb@test.test"})
+      ];
+    });
+    assert.deepEqual(signals.map(r => r.score), [75,20,40,0,10]);
+    assert.equal(signals[0].level, "Posible phishing");
+    assert.match(signals[1].reasons[0], /acortado/);
+    assert.match(signals[2].reasons.join(" "), /internacionalizado.*Dirección IP/);
+    assert.match(signals[4].reasons[0], /mismo dominio/);
     const frame = page.frameLocator("iframe");
     await frame.locator("td").waitFor({timeout:12000});
     assert.equal(await frame.locator("form,input,iframe,script,[onload],[href],img[src]").count(), 0);
     assert.equal(await page.locator("iframe").getAttribute("sandbox"), "");
     assert.match(await page.locator(".reader-risk").textContent(), /Posible phishing.*otro dominio.*diferente/);
     await page.locator("summary").click();
+    let prompt;
+    page.once("dialog", d => { prompt = d.message(); return d.dismiss(); });
     await page.locator("details button").click();
+    assert.match(prompt, /dominio diferente.*\nDestino externo: site\.test/);
+    assert.doesNotMatch(prompt, /sig=/);
     assert.equal(await page.evaluate(() => window.opened), undefined);
     page.once("dialog", d => d.accept());
     await page.locator("details button").click();

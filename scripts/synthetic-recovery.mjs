@@ -1,3 +1,4 @@
+import { testProtection } from "./test-protection.mjs";
 import assert from "node:assert/strict";
 import { createHash, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -177,7 +178,10 @@ export async function checkRecovery(sourceDir, destinationDir) {
     console.log("Synthetic recovery OK: rejected invalid snapshots, restored 2 rows and 3 objects");
     const owner = await newOwner(db, mailboxId, address);
     const other = await newOwner(db, otherId, otherAddress);
-    return origin => verifyRestoredMail(origin, owner, other, snapshot.objects[2].hash);
+    return async (origin,browser) => {
+      const previousSession = await verifyRestoredMail(origin, owner, other, snapshot.objects[2].hash);
+      await testProtection(browser, origin, owner, previousSession);
+    };
   } finally { await destination.dispose(); }
 }
 
@@ -221,4 +225,5 @@ async function verifyRestoredMail(origin, owner, other, imageHash) {
     await (await separate(path, 403)).arrayBuffer();
   }
   console.log("Restored Worker OK: two native logins, inbox, body, attachment, CID and mailbox isolation");
+  return allowed;
 }

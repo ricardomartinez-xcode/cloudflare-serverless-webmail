@@ -3,6 +3,7 @@ import fs from "node:fs";
 
 const read = path => fs.readFileSync(path, "utf8");
 assert.equal(read("public/purify.min.js"), read("node_modules/dompurify/dist/purify.min.js"));
+assert.equal(read("public/openpgp-6.3.3.mjs"), read("node_modules/openpgp/dist/openpgp.min.mjs"));
 const app = read("public/app.js");
 assert.ok(app.includes("window.mailReader.mount"));
 assert.ok(!app.includes(".srcdoc"));

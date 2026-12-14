@@ -7,12 +7,14 @@
     <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261214a">
+    <link rel="stylesheet" href="/styles.css?v=20261214c">
     <link rel="stylesheet" href="/hosting.css?v=20261130d">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/app.js?v=20261214a" defer></script>
+    <script src="/protection.js?v=20261214c" defer></script>
+    <script src="/assistant.js?v=20261214c" defer></script>
+    <script src="/app.js?v=20261214c" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -182,6 +184,7 @@
               <h1 id="folder-title" tabindex="-1">Recibidos</h1>
               <p><span id="active-mailbox-label"></span> · <span id="folder-summary" aria-live="polite">Cargando mensajes…</span></p>
             </div>
+            <button type="button" id="ask-mail" class="assistant-toggle" aria-haspopup="dialog">✦ Asistente</button>
             <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Actualizar mensajes" title="Actualizar"><img src="/icons/refresh-cw.svg" alt=""></button>
           </div>
 
@@ -307,6 +310,7 @@
             <textarea id="compose-text" name="text" rows="12" maxlength="2000000" required placeholder="Escribe tu mensaje…"></textarea>
           </div>
 
+          <button type="button" id="seal-text" class="secondary-button">Cifrar texto con OpenPGP</button>
           <div class="attachment-picker">
             <input class="visually-hidden-input" id="compose-attachments" name="attachments" type="file" multiple>
             <label class="secondary-button file-button" for="compose-attachments"><img class="button-icon" src="/icons/paperclip.svg" alt=""> Adjuntar archivos</label>
@@ -326,6 +330,38 @@
       </form>
     </dialog>
 
+    <dialog id="assistant" aria-labelledby="assistant-title">
+      <header><div><h2 id="assistant-title">✦ Asistente de Mail</h2><small id="assistant-mode"></small></div>
+        <button type="button" id="assistant-close" class="icon-button" aria-label="Cerrar asistente">×</button>
+      </header>
+      <div id="assistant-log" role="log" aria-live="polite" aria-label="Conversación"></div>
+      <div id="assistant-choices"></div>
+      <form id="assistant-form">
+        <input id="assistant-input" autocomplete="off" maxlength="2000" aria-label="Escribe al asistente" placeholder="¿Qué quieres hacer?" required>
+        <button class="primary-button" type="submit">Continuar</button>
+      </form>
+    </dialog>
+
+    <dialog id="protect-dialog" aria-labelledby="protect-title">
+      <form id="protect-form">
+        <h2 id="protect-title"></h2>
+        <p id="protect-description"></p>
+        <label id="protect-label"><span id="protect-field"></span>
+          <input id="protect-value" type="password" autocomplete="off" required>
+        </label>
+        <label id="protect-repeat">Repite la frase
+          <input id="protect-confirm" type="password" autocomplete="new-password">
+        </label>
+        <pre id="protect-result" tabindex="0" hidden></pre>
+        <p id="protect-status" role="status"></p>
+        <footer>
+          <button id="protect-cancel" type="button" class="secondary-button">Cancelar</button>
+          <button id="protect-recover" type="button" class="text-button" hidden>Usar código de rescate</button>
+          <button id="protect-ok" type="submit" class="primary-button"></button>
+        </footer>
+      </form>
+    </dialog>
+
     <dialog id="privacy-dialog" aria-labelledby="privacy-title">
         <header class="privacy-heading">
           <div><p class="eyebrow">Mi cuenta</p><h2 id="privacy-title">Seguridad y privacidad</h2></div>
@@ -333,6 +369,7 @@
         </header>
       <div class="security-sections" role="group" aria-label="Secciones de seguridad">
         <button id="show-privacy" type="button" aria-pressed="true" aria-controls="privacy-form">Privacidad</button>
+        <button id="show-factor" type="button" aria-haspopup="dialog">Clave de acceso</button>
         <button id="show-sessions" type="button" aria-pressed="false" aria-controls="account-sessions">Sesiones y actividad</button>
       </div>
       <form id="privacy-form">

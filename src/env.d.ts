@@ -2,6 +2,9 @@ export {};
 
 declare global {
   interface Env {
+    STAGE_PASSKEY_ORIGIN?: string;
+    MAIL_SUMMARY_ENABLED?: string;
+    AI?: {run(model:string, input:unknown):Promise<{response:unknown}>};
     INTERNAL_MAIL_ENABLED?: string;
     SMTP2GO_ENABLED?: string;
     SMTP2GO_SENDER_DOMAINS?: string;

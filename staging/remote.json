@@ -15,6 +15,7 @@
   },
   "vars": {
     "ENVIRONMENT": "development",
+    "STAGE_PASSKEY_ORIGIN": "https://relnets-mail-stage-20261214.ricardomartinez-e8c.workers.dev",
     "AUTH_PASSWORD_ITERATIONS": "100000",
     "MAIL_DOMAIN": "mailbox.test",
     "MAIL_DOMAINS": "mailbox.test",

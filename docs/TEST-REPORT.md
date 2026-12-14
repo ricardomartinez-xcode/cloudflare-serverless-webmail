@@ -95,3 +95,37 @@ El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-se
 No se ensayó la recuperación de cuentas, credenciales, correo histórico ni adjuntos reales. Una copia de este tamaño no mide el RTO de producción.
 
 El árbol temporal f31b664 con 60f2531 y a49f6cf pasó el mismo ensayo de staging y 61/61 pruebas de Vitest en nueve archivos. Sin fusionar ramas ni usar el proveedor real de identidad.
+
+## Producción 2092410 · 14 diciembre 2026
+
+| Control | Resultado verificado | Límites |
+| --- | --- | --- |
+| [CI del candidato](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49252660613) y [CI de main](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49252945927) | Cada uno pasó 69 pruebas de aplicación, 6 del verificador, tipos, navegador, restauración local sintética, migraciones locales, búsqueda de secretos y dry-run | npm audit --omit=dev mostró cero avisos en el lockfile usado. No implica ausencia de problemas en dependencias de desarrollo. |
+| Staging remoto | Migraciones 0001 a 0009, puerta cerrada sin autorización, comprobación de objeto de 32 bytes, seis archivos comparados, salud, envío bloqueado, inicio de sesión sintético, sesiones y privacidad correctos | Se repitió después del cambio en entrega interna. No utiliza producción. Endpoint temporal desactivado. |
+| Respaldo real | 1 034 objetos, 30 659 852 bytes originales, 11 lotes releídos. Integridad y claves foráneas de la exportación D1 correctas, 1 032 referencias distintas resueltas y cero ausentes. Se ensayó el esquema nuevo en memoria | Sin copia privada en staging. No se restauraron sesiones ni se inició la aplicación con esos datos. |
+| Migración real | 0007, 0008 y 0009 aplicadas con Wrangler en la D1 de producción. quick_check correcto, cero errores de claves foráneas | Las tres migraciones son aditivas. No se borraron mensajes. |
+| Worker de producción | 278.66 KiB, gzip 66.41 KiB. SHA-256 f91528e7daac0893812b8803515bbe8ec5c96a5bdf3d9f992c85c1aec6a3269e idéntico al dry-run. Configuración revisada, crons, bindings, variables y despliegue estable | +11.80 KiB gzip frente al módulo de bb8ffa5. Sin medición de rendimiento sostenido. |
+| Archivos y portada | 34 de 34 idénticos. El verificador inicial obtuvo 33 porque /signup.html responde 307. Se comprobó /signup directamente y se añadieron pruebas de ruta y de rechazo de contenido incorrecto. Siete pruebas del verificador actualizado pasaron localmente | Redirecciones automáticas deshabilitadas. HTML con private, no-store, no-transform y sin la inserción previa. |
+| Comprobación pública | / y /health 200. Sin sesión, mensajes, preferencias y sesiones devolvieron 401 con no-store. Chromium a 390 y 1280 px cargó acceso, DOMPurify, lector y adjuntos sin errores, solicitudes externas ni desbordamiento horizontal | No se usaron credenciales reales. MX de ambos dominios resolvieron a Cloudflare. No demuestra entrega. |
+
+## Candidato c5edf59 · PR 29
+
+[CI de GitHub](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49260173646) aprobado. La comprobación pública de CI apunta a la versión anterior de producción.
+
+| Área | Evidencia | Alcance pendiente |
+| --- | --- | --- |
+| Worker | Vitest local 73 de 73 en diez archivos, TypeScript y siete pruebas Python del verificador aprobadas. npm audit --omit=dev sin avisos y check:secrets sin hallazgos | No se auditó exhaustivamente el código de dependencias |
+| Identidad | Chromium local CTAP2 virtual, alta, revocación de otra sesión, 401 tras contraseña, acceso con clave, rescate, rechazo de reutilización y eventos. Vitest comprobó CSRF, origen, desafío sustituido, cambio de contraseña, bloqueo OIDC y trigger ante inserción antigua | Falta hardware físico, Safari y Android reales |
+| Cifrado | Ida y vuelta en Chromium con texto sintético, rechazo de frase errónea, adjuntos deshabilitados, salida literal sin interpretar marcado | Se inyectó el texto protegido en el lector de prueba. Sin envío externo ni evaluación criptográfica independiente |
+| IA | Pruebas con binding simulado, consentimiento, aislamiento frente a otro administrador, PGP, entrada con instrucciones, rechazo de salida activa, dos intentos concurrentes y límites por usuario y global. Dry-run del binding opcional correcto | Sin inferencia real ni medición de precisión, costo o latencia |
+| Recursos | Staging local restauró dos filas y tres objetos, con acceso y aislamiento. D1 remoto aislado pasó de nueve a diez migraciones y el Worker de staging consultó R2. El bundle ordinario inicial midió 966.01 KiB y 193.52 KiB gzip | Sin benchmark sostenido ni migración en producción |
+
+En una segunda ejecución local, scripts/test-privacy-ui.mjs comprobó a 390 y 1280 px que cancelar no genera solicitudes de resumen, que confirmar envía solo el consentimiento con el token CSRF y que se muestra la respuesta simulada. El ensayo completo npm run test:staging pasó en ambos anchos. En staging remoto se observaron inicialmente respuestas 404 y 403 y después una espera agotada durante la navegación. Con la puerta temporal se verificaron por bytes app.js, reader.js y protection.js. Estos cotejos no acreditan por sí solos el acceso con MFA.
+
+**Resultado remoto posterior.** Se completó el flujo en Chromium con autenticador CTAP2 virtual y cuenta sintética. Para la puerta de staging se adaptó en memoria el transporte de scripts/test-protection.mjs. Se usó fetch de Node desde Playwright exclusivamente hacia el origen previsto, sin seguir redirecciones ni repetir POST, omitiendo iconos, reintentando GET 404 y esperando DOMContentLoaded. Se cotejaron los tres scripts principales en cada navegación. No se alteraron las respuestas de autenticación. OpenPGP aceptó la frase correcta y rechazó la incorrecta. El registro devolvió 202 y 200. El login con contraseña devolvió 202 y la sesión 401 hasta verificar la passkey, tras lo cual ambos endpoints devolvieron 200. Rescate correcto, factor desactivado y repetición rechazada con 403. D1 registró un alta y un rescate. La verificación final confirmó cero usuarios, factores y sesiones activos de prueba, ausencia del secreto temporal y workers.dev y previews cerrados. Versión de staging al cierre 949b748c-9929-4e6f-9eb5-0c02028f608d. No se midió entrega de correo.
+
+## Asistente de Mail · 14 de diciembre
+
+TypeScript, check:ui, check:secrets y las 16 pruebas del archivo de autorización pasaron. La prueba del Worker usa respuestas simuladas y verifica la lista cerrada de tareas, el rechazo de send y de reply para solo lectura, el aislamiento de administradores sin membresía y los límites concurrentes.
+
+npm run test:staging pasó con Chromium a 390 y 1280 píxeles. Se abrió el asistente desde un mensaje, se solicitó un resumen con permiso, se preparó un borrador en varios turnos y se comprobó que no se envió antes de confirmar en el redactor. El envío se interceptó localmente y se verificaron buzón, dirección, asunto, texto y CSRF. También se verificaron cancelación de spam, confirmación de no leído, rechazo de redacción para solo lectura, búsqueda y limpieza de conversación. Sin entrega SMTP, uso del modelo real ni cuentas privadas. El ensayo remoto anterior de MFA y OpenPGP corresponde a una revisión previa al asistente.

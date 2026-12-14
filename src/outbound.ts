@@ -225,6 +225,9 @@ export async function sendMessage(
     return json({ error: "Invalid attachment payload" }, 400);
   }
   const files = attachmentEntries as File[];
+  if (files.length && rawText.includes("-----BEGIN PGP MESSAGE-----")) {
+    return json({error:"No se admiten adjuntos sin cifrar junto al texto OpenPGP."},400);
+  }
   if (files.length > maxAttachments) {
     return json({ error: `A maximum of ${maxAttachments} attachments is allowed` }, 400);
   }

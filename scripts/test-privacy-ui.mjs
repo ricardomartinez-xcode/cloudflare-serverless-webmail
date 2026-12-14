@@ -13,10 +13,16 @@ export async function verifyPrivacyPanel(page, origin, width) {
   };
   let role = "owner";
   await page.route(origin + "/api/auth/session", route => route.fulfill({json:{
-    user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
+    summaries:true,user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
     mailboxes:[{id:"abc",address:"test@mailbox.test",role,status:"active"}]
   }}));
   await page.route(origin + "/api/messages?*", route => route.fulfill({json:{messages:[message],totalCount:1}}));
+  const summaryRequests = [];
+  await page.route(origin + "/api/messages/abc/summary",route=>{
+    const request=route.request();
+    summaryRequests.push([request.method(),request.headers()["x-csrf-token"],request.postDataJSON()]);
+    return route.fulfill({json:{summary:"Resumen sintético."}});
+  });
   await page.route(origin + "/api/messages/abc", route => route.fulfill({json:message}));
   await page.route(profileRoute, route => {
     const request = route.request();
@@ -97,7 +103,61 @@ export async function verifyPrivacyPanel(page, origin, width) {
   if (mobile) await page.locator("#sidebar-close").click();
   await page.locator(".message-card").first().click({timeout:5000});
   await page.locator(".message-body pre").waitFor({timeout:5000});
+  const summarize = page.getByRole("button",{name:"Resumir con Workers AI"});
+  await summarize.click({timeout:5000});
+  await page.click("#protect-cancel");
+  assert.deepEqual(summaryRequests,[]);
+  await summarize.click();
+  await page.click("#protect-ok");
+  await page.locator("#protect-result").waitFor({timeout:5000});
+  assert.equal(await page.textContent("#protect-result"),"Resumen sintético.");
+  assert.deepEqual(summaryRequests,[["POST","synthetic",{consent:true}]]);
+  await page.click("#protect-cancel");
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
+  const sends=[];
+  await page.route(origin+"/api/messages/send",async route=>{
+    const req=route.request();
+    const data=await new Response(req.postDataBuffer(),{headers:{"content-type":req.headers()["content-type"]}}).formData();
+    sends.push([req.headers()["x-csrf-token"],...["mailboxId","to","subject","text"].map(k=>data.get(k))]);
+    return route.fulfill({json:{accepted:true}});
+  });
+  const ask=page.locator(".message-body .assistant-toggle");
+  const assistant=page.locator("#assistant");
+  const chat=async text=>{
+    await page.fill("#assistant-input",text);
+    await page.press("#assistant-input","Enter");
+  };
+  await ask.click();
+  await chat("Resume este correo");
+  assert.deepEqual(summaryRequests.length,1);
+  await assistant.getByText("Autorizar resumen",{exact:true}).click();
+  await assistant.getByText(/Sugerencia de IA/).waitFor({timeout:5000});
+  assert.deepEqual(summaryRequests[1],["POST","synthetic",{consent:true,task:"summary"}]);
+  await chat("envía a ana@example.test");
+  await chat("Informe mensual");
+  await chat("Te comparto las fechas.");
+  assert.ok(await assistant.evaluate(node=>node.scrollWidth<=node.clientWidth));
+  assert.equal(await page.locator("#composer-dialog").isHidden(),true);
+  await assistant.getByText("Revisar borrador").click();
+  assert.equal(await page.inputValue("#compose-to"),"ana@example.test");
+  assert.equal(await page.inputValue("#compose-subject"),"Informe mensual");
+  assert.equal(await page.inputValue("#compose-text"),"Te comparto las fechas.");
+  assert.deepEqual(sends,[]);
+  await page.click("#send-button");
+  await page.locator("#composer-dialog").waitFor({state:"hidden",timeout:5000});
+  assert.deepEqual(sends,[["synthetic","abc","ana@example.test","Informe mensual","Te comparto las fechas."]]);
+  const changes=[];
+  await page.route(origin+"/api/messages/bulk",route=>{
+    changes.push(route.request().postDataJSON());
+    return route.fulfill({json:{updated:1}});
+  });
+  await ask.click();
+  assert.equal(await assistant.getByText("Informe mensual").count(),0);
+  await chat("Organizar");
+  await assistant.getByText("Mover a spam",{exact:true}).click();
+  await assistant.getByText("Cancelar",{exact:true}).click();
+  assert.deepEqual(changes,[]);
+  await page.click("#assistant-close");
   const reply = page.getByRole("button",{name:"Responder",exact:true});
   let prompt;
   page.once("dialog", d => { prompt = d.message(); return d.dismiss(); });
@@ -151,10 +211,21 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await reply.click({timeout:5000});
   await page.getByText(/Dirección de respuesta ambigua/).waitFor({timeout:5000});
   assert.ok(await page.locator("#composer-dialog").isHidden());
+  await ask.click();
+  await chat("Marcar como no leídos");
+  await assistant.getByText("Confirmar cambio").click();
+  await page.getByText(/1 mensajes marcados como no leídos/).waitFor({timeout:5000});
+  assert.deepEqual(changes,[{mailboxId:"abc",ids:["abc"],action:"unread"}]);
   role = "readonly";
   await page.reload({waitUntil:"networkidle"});
   await page.locator(".message-card").first().click({timeout:5000});
   await page.locator(".message-body pre").waitFor({state:"attached",timeout:5000});
   assert.ok(await reply.isHidden());
-  console.log("Privacy and reply UI OK",width);
+  await ask.click();
+  await chat("envía a ana@example.test");
+  await assistant.getByText(/solo lectura/).waitFor({timeout:5000});
+  assert.equal(sends.length,1);
+  await chat("busca informe");
+  assert.equal(await page.inputValue("#message-search"),"informe");
+  console.log("Assistant, privacy and reply UI OK",width);
 }

@@ -158,6 +158,36 @@
     navReturnFocus: null
   };
 
+  const protection = window.mailProtection(apiFetch);
+  const assistant = window.mailAssistant({
+    state, api:apiFetch, canWrite:canBulk, mailbox:activeMailbox,
+    search(term) {
+      setMobileView("list");
+      elements.search.value=term;
+      elements.search.dispatchEvent(new Event("input"));
+    },
+    compose(draft,reply) {
+      openComposer(reply);
+      if (!elements.dialog.open) return;
+      if (!reply) {
+        elements.to.value=draft.to;
+        elements.subject.value=draft.subject;
+      }
+      if (draft.text) elements.text.value=draft.text + (reply ? "\n"+elements.text.value : "");
+    },
+    organize(action,ids) {
+      state.bulkIds=new Set(ids);
+      return applyBulk(action);
+    }
+  });
+  byId("ask-mail").onclick=assistant.open;
+  byId("show-factor").onclick = protection.manage;
+  byId("seal-text").onclick = () => {
+    if (state.composeFiles.length) return setComposeError("Retira los adjuntos antes de cifrar el texto.");
+    if (!elements.text.value.trim()) return setComposeError("Escribe el mensaje antes de cifrarlo.");
+    if (!elements.text.readOnly) protection.seal(elements.text);
+  };
+
   class ApiError extends Error {
     constructor(message, status, details) {
       super(message);
@@ -381,6 +411,8 @@
   }
 
   function showLogin(message) {
+    assistant.clear();
+    protection.clear();
     state.session = null;
     state.csrfToken = null;
     state.activeMailboxId = null;
@@ -1009,6 +1041,11 @@
       body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
+    const ask=createElement("button","assistant-toggle","✦ Consultar al asistente");
+    ask.type="button";
+    ask.onclick=()=>assistant.open(message);
+    body.prepend(ask);
+    protection.reading(body,message,state.session?.summaries === true);
     window.mailReader?.warning(body, message, reader);
     append(article, toolbar, head, body);
 
@@ -1180,6 +1217,8 @@
 
   function clearComposer() {
     elements.form.reset();
+    elements.text.readOnly = false;
+    byId("seal-text").textContent = "Cifrar texto con OpenPGP";
     state.composeFiles = [];
     state.composeRequestId = null;
     elements.selectedFiles.replaceChildren();
@@ -1287,6 +1326,8 @@
     ]) {
       control.disabled = sending;
     }
+    if (elements.text.readOnly) elements.attachments.disabled = true;
+    byId("seal-text").disabled = sending || elements.text.readOnly;
     elements.selectedFiles.querySelectorAll(".remove-file").forEach((button) => {
       button.disabled = sending;
     });
@@ -1323,6 +1364,9 @@
       setComposeError(`Revisa las direcciones del campo ${invalidRecipient.label}.`);
       invalidRecipient.field.focus();
       return;
+    }
+    if (state.composeFiles.length && elements.text.value.includes("-----BEGIN PGP MESSAGE-----")) {
+      return setComposeError("Los adjuntos no se cifran. Retíralos para enviar este texto.");
     }
     const fileError = validateFiles(state.composeFiles);
     if (fileError) {
@@ -1424,7 +1468,7 @@
   }
 
   function handleGlobalKeys(event) {
-    if (privacyDialog.open) return;
+    if (privacyDialog.open || byId("assistant").open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1507,6 +1551,9 @@
   const closeOthers = byId("revoke-others");
   const sessionRefresh = byId("session-refresh");
   const eventLabels = {
+    "auth.mfa_enabled":"Clave de acceso activada",
+    "auth.mfa_removed":"Clave de acceso desactivada",
+    "auth.mfa_recovered":"Código de rescate usado",
     "auth.login_succeeded": "Inicio de sesión",
     "auth.oidc_login_succeeded": "Inicio de sesión con SSO",
     "auth.login_failed": "Intento de acceso fallido",
@@ -1741,7 +1788,7 @@
     setFormBusy(elements.loginForm, true);
     try {
       const challenge = elements.turnstileContainer.querySelector("[name='cf-turnstile-response']");
-      const result = await apiFetch("/api/auth/login", {
+      let result = await apiFetch("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({
           identifier: elements.loginIdentifier.value.trim(),
@@ -1749,9 +1796,11 @@
           turnstileToken: challenge ? challenge.value : ""
         })
       });
-      state.csrfToken = result && result.csrfToken ? result.csrfToken : null;
       elements.loginPassword.value = "";
+      if (result?.factor === "login") result = await protection.authenticate(result);
+      state.csrfToken = result?.csrfToken || null;
       await loadSession();
+      if (result?.recovered) showToast("Código usado. Registra otra clave de acceso en Seguridad y privacidad.");
     } catch (error) {
       setAuthMessage(error instanceof ApiError && error.status === 401
         ? "No se pudo iniciar sesión. Revisa el usuario y la contraseña. Si hubo varios intentos, espera antes de volver a intentar o utiliza un código de recuperación."

@@ -41,10 +41,14 @@ export async function testProtection(browser, origin, owner, previousSession, st
   }
   await startLogin();
   await page.click("#compose-button");
+  // openComposer schedules recipient focus on the next frame.
+  await page.waitForFunction(() => document.activeElement === document.getElementById("compose-to"));
   const message = "Informe sintético. Prueba de privacidad sin envío. <b>texto</b>";
   const phrase = randomBytes(24).toString("base64url");
   await page.fill("#compose-text",message);
+  assert.equal(await page.inputValue("#compose-text"), message);
   await page.click("#seal-text");
+  await page.locator("#protect-dialog[open]").waitFor();
   await page.fill("#protect-value",phrase);
   await page.fill("#protect-confirm",phrase);
   await page.click("#protect-ok");

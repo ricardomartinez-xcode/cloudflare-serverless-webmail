@@ -80,13 +80,13 @@ export async function reconcileAcceptedOutbox(env: Env): Promise<void> {
         typeof marker.createdAt !== "string" ||
         (marker.status === "accepted" && typeof marker.messageId !== "string")
       ) {
-        console.error("outbox_marker_invalid", { key: entry.key });
+        console.error("outbox_marker_invalid");
         continue;
       }
       await finalizeOutboxMarker(env, entry.key, marker as OutboxMarker);
       reconciled += 1;
     } catch (error) {
-      console.error("outbox_reconciliation_failed", { key: entry.key, error });
+      console.error("outbox_reconciliation_failed");
     }
   }
   console.info("outbox_reconciliation_completed", { reconciled });
@@ -102,7 +102,7 @@ async function cleanupObjects(env: Env, keys: string[]): Promise<void> {
     try {
       await env.MAIL_STORE.delete(key);
     } catch (error) {
-      console.error("outbound_r2_cleanup_failed", { key, error });
+      console.error("outbound_r2_cleanup_failed");
     }
   }
 }
@@ -353,7 +353,7 @@ export async function sendMessage(
     recipientCount: totalRecipients,
     attachmentCount: preparedAttachments.length
   }, principal.ipHash).catch((error) => {
-    console.error("outbound_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+    console.error("outbound_audit_failed");
   }));
 
   const markerKey = `outbox/attempts/${id}.json`;
@@ -363,7 +363,7 @@ export async function sendMessage(
       httpMetadata: { contentType: "application/json; charset=utf-8" }
     });
   } catch (error) {
-    console.error("outbox_attempt_marker_failed", { messageId: id, error });
+    console.error("outbox_attempt_marker_failed");
     await env.WEBMAIL_DB.prepare(
       "UPDATE messages SET delivery_status = 'failed', delivery_error = 'outbox_unavailable' WHERE id = ?"
     ).bind(id).run();
@@ -397,10 +397,7 @@ export async function sendMessage(
     };
     result = await env.SEND_EMAIL.send(builder);
   } catch (error) {
-    console.error("email_service_send_failed", {
-      messageId: id,
-      reason: error instanceof Error ? error.name : "unknown"
-    });
+    console.error("email_service_send_failed");
     const marker: OutboxMarker = {
       id,
       status: "unknown",
@@ -412,7 +409,7 @@ export async function sendMessage(
         httpMetadata: { contentType: "application/json; charset=utf-8" }
       });
     } catch (markerError) {
-      console.error("outbox_unknown_marker_failed", { messageId: id, error: markerError });
+      console.error("outbox_unknown_marker_failed");
     }
     try {
       await env.WEBMAIL_DB.prepare(
@@ -420,17 +417,14 @@ export async function sendMessage(
       ).bind(id).run();
       ctx.waitUntil(
         env.MAIL_STORE.delete(markerKey).catch((cleanupError) => {
-          console.error("outbox_unknown_marker_cleanup_failed", { messageId: id, error: cleanupError });
+          console.error("outbox_unknown_marker_cleanup_failed");
         })
       );
     } catch (statusError) {
-      console.error("outbound_unknown_status_failed", { messageId: id, error: statusError });
+      console.error("outbound_unknown_status_failed");
       ctx.waitUntil(
         finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
-          console.error("outbox_unknown_reconciliation_failed", {
-            messageId: id,
-            error: reconciliationError
-          });
+          console.error("outbox_unknown_reconciliation_failed");
         })
       );
     }
@@ -452,7 +446,7 @@ export async function sendMessage(
       httpMetadata: { contentType: "application/json; charset=utf-8" }
     });
   } catch (error) {
-    console.error("outbox_marker_write_failed", { messageId: id, error });
+    console.error("outbox_marker_write_failed");
   }
 
   try {
@@ -461,17 +455,14 @@ export async function sendMessage(
     ).bind(result.messageId, id).run();
     ctx.waitUntil(
       env.MAIL_STORE.delete(markerKey).catch((error) => {
-        console.error("accepted outbox marker cleanup failed", { id, error });
+        console.error("accepted outbox marker cleanup failed");
       })
     );
   } catch (error) {
-    console.error("outbound_status_reconciliation_needed", { messageId: id, error });
+    console.error("outbound_status_reconciliation_needed");
     ctx.waitUntil(
       finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
-        console.error("outbox_reconciliation_retry_failed", {
-          messageId: id,
-          error: reconciliationError
-        });
+        console.error("outbox_reconciliation_retry_failed");
       })
     );
     return json({
@@ -484,8 +475,6 @@ export async function sendMessage(
   }
 
   console.info("outbound_accepted", {
-    messageId: id,
-    mailbox,
     recipients: totalRecipients,
     attachments: preparedAttachments.length
   });
@@ -495,7 +484,7 @@ export async function sendMessage(
     recipientCount: totalRecipients,
     providerMessageId: result.messageId
   }, principal.ipHash).catch((error) => {
-    console.error("outbound_accept_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+    console.error("outbound_accept_audit_failed");
   }));
   return json({
     ok: true,

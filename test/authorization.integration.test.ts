@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { requireMailboxRole, resolveActiveRecipient } from "../src/authorization";
-import { listMessages, bulkUpdateMessages } from "../src/messages";
+import { listMessages, bulkUpdateMessages, getAttachment } from "../src/messages";
 import type { MailboxRole, Principal } from "../src/types";
 
 const firstMailbox = "ae3c7a10-2de1-4aac-8a6e-7202130e6101";
@@ -156,5 +156,62 @@ describe("bulk message actions", () => {
       expect((await run("notspam")).status).toBe(200);
       expect((await list("inbox")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
     } finally { for (const id of ids) await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(id).run(); }
+  });
+});
+
+describe("message-scoped inline images", () => {
+  const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0));
+
+  async function fixture() {
+    const user = await insertUser("cid-reader");
+    await membership(user, firstMailbox, "readonly");
+    const message = crypto.randomUUID(), id = crypto.randomUUID();
+    const key = "synthetic/" + id;
+    await env.WEBMAIL_DB.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,delivery_status)
+      VALUES(?,?,'test@example.com','inbound','a@example.com','a@example.com','body',?,'received')`)
+      .bind(message, firstMailbox, new Date().toISOString()).run();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO attachments(id,message_id,filename,mime_type,byte_size,object_key,content_id,disposition)
+      VALUES(?,?,'logo.png','image/png',?,?,'<logo@test>','inline')`).bind(id,message,png.length,key).run();
+    await env.MAIL_STORE.put(key, png);
+    return { id, message, key, reader: principal(user) };
+  }
+
+  it("serves a validated image as private binary data and preserves forced download", async () => {
+    const { id, message, reader } = await fixture();
+    const preview = await getAttachment(id, env, reader, message);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("x-raster-type")).toBe("image/png");
+    expect(preview.headers.get("cache-control")).toContain("no-store");
+    expect(preview.headers.get("content-type")).toBe("application/octet-stream");
+    expect(new Uint8Array(await preview.arrayBuffer())).toEqual(png);
+    const download = await getAttachment(id, env, reader);
+    expect(download.headers.get("content-disposition")).toContain("attachment;");
+    expect(download.headers.has("x-raster-type")).toBe(false);
+    await download.arrayBuffer();
+  });
+
+  it("denies another message, a different mailbox and global admins outside the mailbox", async () => {
+    const { id, message, reader } = await fixture();
+    expect((await getAttachment(id, env, reader, crypto.randomUUID())).status).toBe(404);
+    const other = await insertUser("other-reader");
+    await membership(other, secondMailbox, "owner");
+    for (const role of ["user","admin"] as const) {
+      await expect(getAttachment(id, env, principal(other, role), message)).rejects.toMatchObject({status:403});
+      await expect(getAttachment(id, env, principal(other, role))).rejects.toMatchObject({status:403});
+    }
+  });
+
+  it("rejects mislabeled bytes, size drift, non-inline files and oversized previews", async () => {
+    const { id, message, key, reader } = await fixture();
+    const preview = () => getAttachment(id, env, reader, message);
+    await env.MAIL_STORE.put(key, new Uint8Array(png.length));
+    expect((await preview()).status).toBe(415);
+    await env.MAIL_STORE.put(key, png.slice(0, 10));
+    expect((await preview()).status).toBe(415);
+    await env.MAIL_STORE.put(key, png);
+    await env.WEBMAIL_DB.prepare("UPDATE attachments SET disposition='attachment' WHERE id=?").bind(id).run();
+    expect((await preview()).status).toBe(415);
+    await env.WEBMAIL_DB.prepare("UPDATE attachments SET disposition='inline', byte_size=524289 WHERE id=?").bind(id).run();
+    expect((await preview()).status).toBe(415);
   });
 });

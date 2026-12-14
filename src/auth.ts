@@ -587,7 +587,7 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
     return jsonWithCookie({ ok: true, csrfToken: session.csrfToken }, 200,
       buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
   } catch (error) {
-    console.error("setup_session_creation_failed", error);
+    console.error("setup_session_creation_failed");
     return json({
       ok: true,
       sessionCreated: false,

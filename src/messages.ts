@@ -1,3 +1,4 @@
+import { inlineImage } from "./inline-images";
 import type { AttachmentRow, MessageListRow, MessageRow, StoredBody } from "./types";
 import type { Principal } from "./types";
 import { requireMailboxRole } from "./authorization";
@@ -161,7 +162,7 @@ export async function getMessage(
     try {
       body = JSON.parse(await bodyObject.text()) as StoredBody;
     } catch {
-      console.error("message_body_invalid", { messageId: id });
+      console.error("message_body_invalid");
     }
   }
 
@@ -288,7 +289,8 @@ export async function deleteMessage(
 export async function getAttachment(
   id: string,
   env: Env,
-  principal: Principal
+  principal: Principal,
+  inlineMessageId?: string
 ): Promise<Response> {
   const attachment = await env.WEBMAIL_DB.prepare(
     `SELECT a.*, m.mailbox_id, m.mailbox
@@ -297,13 +299,17 @@ export async function getAttachment(
      WHERE a.id = ?`
   ).bind(id).first<AttachmentRow & { mailbox_id: string | null; mailbox: string }>();
 
-  if (!attachment || !attachment.mailbox_id) return json({ error: "Not found" }, 404);
+  if (!attachment?.mailbox_id || (inlineMessageId !== undefined && attachment.message_id !== inlineMessageId)) {
+    return json({ error: "Not found" }, 404);
+  }
   await requireMailboxRole(
     env,
     principal,
     attachment.mailbox_id,
     ["owner", "member", "readonly"]
   );
+
+  if (inlineMessageId !== undefined) return inlineImage(attachment, env.MAIL_STORE);
 
   const object = await env.MAIL_STORE.get(attachment.object_key);
   if (!object) return json({ error: "Attachment object not found" }, 404);

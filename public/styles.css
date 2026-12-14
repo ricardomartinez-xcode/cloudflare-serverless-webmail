@@ -1990,3 +1990,11 @@ noscript {
     border-radius: 0;
   }
 }
+
+.reader-risk, .reader-controls {
+  overflow-wrap: anywhere;
+  margin-block: .75rem;
+  line-height: 1.5;
+}
+.reader-controls summary { cursor: pointer; padding-block: .6rem; }
+.reader-controls button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

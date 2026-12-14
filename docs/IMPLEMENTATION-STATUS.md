@@ -1,0 +1,23 @@
+# RelNets Mail · 13 diciembre 2026
+
+## Fase 0 parcial
+GitHub main bb8ffa5, 12 ramas incluyendo main, cero PR abiertos y tres últimas ejecuciones CI correctas al consultar. Astraea sin procesos de despliegue detectados en la muestra, Hermes fuera de alcance. Esto no garantiza exclusión mutua. Producción 100% 5d2341f9-e26b-4cbd-baae-b24b283ad437 desde 06:19:44 UTC, posterior a 94f84e74. Sin etiqueta ni mensaje. HTTPS 200, HSTS, CSP y SHA256 del app.js público idéntico al local (86a5822fa45d45901ba795e14d1e3d229df1815786e637cfe3798e11de06e40b). Falta atribuir el bundle y configuración completos.
+
+Monolito webmail-relnets con assets, fetch, email y scheduled. D1 serverless-webmail ENAM 16 tablas 1.28 MB, seis migraciones locales y ninguna pendiente remota. R2 serverless-webmail-messages WNAM Standard 1028 objetos 30.6 MB. PostalMime, cuerpo 2 MiB, mensaje 25 MiB, hasta 32 adjuntos entrantes y 10 salientes según configuración. SEND_EMAIL sin restricción de destino en binding. Reconciliación y retención programadas. No se inspeccionaron mensajes privados.
+
+MX Cloudflare y SPF en ambos dominios, respuesta TXT para cf2024-1._domainkey en ambos, DMARC quarantine en relnets.com. Sin política observada en _dmarc.relead.com.mx, confirmar con DNS autoritativo y remitentes antes de cambiar. No demuestra firma, alineación, TLS SMTP o entrega. OIDC y Turnstile desactivados en configuración local. Cookies Secure HttpOnly Strict, validación de origen y CSRF, consultas parametrizadas y membresía para lectura, descarga y operaciones masivas en rutas revisadas. Pendiente revisión exhaustiva de permisos, CORS, caché, recuperación y límites efectivos.
+
+## Hitos previstos, sin etiquetas de release
+1.0 reconciliar producción, respaldo y staging. 1.1 lector, enlaces, adjuntos y señales verificadas. 1.2 privacidad y excepciones. 1.3 productividad y accesibilidad. 1.4 Workers AI opcional sin herramientas. 1.5 MFA y diseño criptográfico revisado. 2.0 auditoría integral. Sin cambios de permisos, DNS, planes ni datos.
+
+## Entrega parcial de fases 1 y 2
+
+[PR 24](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/pull/24), rama security/reader-20261213. Sin merge, versión publicada ni migración. f3f4bd6 registra el inventario, d6e6967 reduce logs en src, 82d263e introduce public/reader.js, DOMPurify local, cambios de interfaz, lockfile y pruebas, cc8d664 mejora detección de imágenes ocultas y ajusta CI. Consultar [privacidad](PRIVACY.md), [matriz](TEST-REPORT.md), [amenazas](THREAT-MODEL.md) y [despliegue, costos y reversión](DEPLOYMENT.md).
+
+Al retomar, contrastar el artefacto de 5d2341f9 con main y revisar CI del último SHA. Validar staging remoto sin bindings de producción antes de promover el cambio. Verificar la presentación de newsletters y la reducción de funcionalidad de enlaces a HTTPS. Priorizar avisos pendientes de desarrollo, adjuntos y validación de autenticación del remitente. El bloqueo por vista es conservador mientras no exista un proxy aprobado. No se han iniciado fases 3 a 9 como entregas independientes.
+
+## Segundo punto de control · 13 diciembre 2026
+
+1a17e3d incorpora la vista CID en src/inline-images.ts, src/index.ts, src/messages.ts y public, con pruebas en test y scripts/test-reader.mjs. 3d9db07 añade staging local y recuperación sintética en staging/wrangler.json, scripts/test-staging.mjs y scripts/synthetic-recovery.mjs, integrados en CI. Ver TEST-REPORT.md. Sin cambios de esquema, producción o permisos. Al verificar nuevamente, main seguía en bb8ffa5 y Cloudflare al 100% en 5d2341f9. El HTML de la raíz, app.js, hosting.js, styles.css y hosting.css coincidieron byte por byte con main. Queda por verificar el código servidor y los ajustes efectivos del despliegue sin etiqueta.
+
+Siguiente control antes de promover el PR 24 en borrador: revisar el último CI, conciliar Worker y configuración, comprobar respaldo autorizado y recuperación reales con aislamiento. El entorno local no acredita un staging remoto. Quedan pendientes el análisis de descargas generales, cuarentena, compatibilidad CID adicional, límites de descompresión y revisión de los avisos de desarrollo.

@@ -194,6 +194,12 @@ async function handleFetch(
       return json({ error: "Method not allowed" }, 405);
     }
 
+    const inlineMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)\/inline\/([a-f0-9-]+)$/i);
+    if (inlineMatch) {
+      if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+      return getAttachment(inlineMatch[2], env, principal, inlineMatch[1]);
+    }
+
     const attachmentMatch = url.pathname.match(/^\/api\/attachments\/([a-f0-9-]+)$/i);
     if (attachmentMatch) {
       if (request.method === "GET") return getAttachment(attachmentMatch[1], env, principal);
@@ -223,11 +229,7 @@ export default {
       if (error instanceof HttpError) {
         return withSecurityHeaders(json({ error: error.message, code: error.code }, error.status), request);
       }
-      console.error("request_failed", {
-        method: request.method,
-        path: new URL(request.url).pathname,
-        reason: error instanceof Error ? error.name : "unknown"
-      });
+      console.error("request_failed");
       return withSecurityHeaders(json({ error: "Internal server error" }, 500), request);
     }
   },

@@ -2015,6 +2015,22 @@
     loadAdminRecords();
   }
 
+  const engineProbeButton=byId("mail-engine-probe");
+  const engineProbeStatus=byId("mail-engine-probe-status");
+  engineProbeButton.addEventListener("click",async ()=>{
+    engineProbeButton.disabled=true;
+    engineProbeStatus.textContent="Verificando conexión y antivirus con archivos sintéticos…";
+    try {
+      const report=await apiFetch("/api/admin/mail-engine",{method:"POST",body:JSON.stringify({})});
+      const result=report.result;
+      engineProbeStatus.textContent=result?.status==="ok"?"Conexión y antivirus verificados."
+        :result?.status==="running"?"Diagnóstico en curso."
+        :result?.status==="failed"?"Diagnóstico fallido. HTTP: "+[result.health_status,result.clean_status,result.infected_status].join(" / ")
+        :"Diagnóstico no disponible.";
+    } catch {engineProbeStatus.textContent="No se pudo completar el diagnóstico.";}
+    finally {engineProbeButton.disabled=false;}
+  });
+
   function showAdmin() {
     if (!state.session || state.session.user.globalRole !== "admin") return;
     elements.messageColumn.hidden = true;

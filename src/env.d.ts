@@ -7,6 +7,7 @@ declare global {
     AI?: {run(model:string, input:unknown):Promise<{response:unknown}>};
     INTERNAL_MAIL_ENABLED?: string;
     MAIL_ENGINE_SCAN_ENABLED?: string;
+    MAIL_ENGINE_PROBE_ENABLED?: string;
     MAIL_ENGINE_TOKEN?: string;
     MAIL_ENGINE_ACCESS_CLIENT_ID?: string;
     MAIL_ENGINE_ACCESS_CLIENT_SECRET?: string;

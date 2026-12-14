@@ -1,3 +1,4 @@
+import { readEngineProbe, runEngineProbe } from "./mail-engine";
 import type { GlobalRole, MailboxRole, Principal, UserRow } from "./types";
 import {
   createSetupToken,
@@ -641,6 +642,13 @@ export async function handleAdminRequest(
   if (!path.startsWith("/api/admin/")) return null;
   requireAdmin(principal);
 
+  if (path === "/api/admin/mail-engine" && request.method === "GET") {
+    return json({result:await readEngineProbe(env),scanEnabled:env.MAIL_ENGINE_SCAN_ENABLED==="true"});
+  }
+  if (path === "/api/admin/mail-engine" && request.method === "POST") {
+    await requireCsrf(request,principal);
+    return json(await runEngineProbe(env));
+  }
   if (path === "/api/admin/summary" && request.method === "GET") return hostingSummary(env);
   if (path === "/api/admin/users") {
     if (request.method === "GET") return listUsers(request, env);

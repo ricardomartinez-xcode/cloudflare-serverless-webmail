@@ -1,3 +1,5 @@
+import { runEngineProbe } from "./mail-engine";
+import { retryQuarantine } from "./mail-quarantine";
 import { summarize } from "./intelligence";
 import { accountSessions } from "./account-sessions";
 import { storeInboundMessage } from "./inbound";
@@ -268,6 +270,10 @@ export default {
   ): Promise<void> {
     ctx.waitUntil((async () => {
       await reconcileAcceptedOutbox(env);
+      if (controller.cron === "*/15 * * * *") {
+        if (env.MAIL_ENGINE_PROBE_ENABLED === "true") await runEngineProbe(env,86400).catch(()=>{console.error("mail_engine_probe_failed");});
+        await retryQuarantine(env).catch(()=>{console.error("mail_engine_retry_failed");});
+      }
       if (controller.cron === "17 3 * * *") {
         await cleanupExpiredTrash(env);
         await cleanupAuthRecords(env);

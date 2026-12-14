@@ -36,3 +36,49 @@ describe("private scanner gate",()=>{
     expect((await verifyAttachmentScan(env,bytes,(async()=>{throw Error("offline");}) as typeof fetch))?.status).toBe(503);
   });
 });
+
+import { env as runtime } from "cloudflare:workers";
+import { attachmentDigest, probeMailEngine, runEngineProbe } from "../src/mail-engine";
+import { checkQuarantinedAttachment } from "../src/mail-quarantine";
+
+const syntheticEnv = new Proxy(runtime as Env,{get(target,property,receiver) {
+  if (property in env) return Reflect.get(env,property);
+  return Reflect.get(target,property,receiver);
+}});
+
+describe("persistent engine diagnostics and quarantine",()=>{
+  async function mockOrigin(url:RequestInfo|URL,init?:RequestInit) {
+    if (String(url).endsWith("/health")) return reply({ok:true,scannerConfigured:true});
+    const bytes=init?.body as ArrayBuffer;
+    const content=new TextDecoder().decode(bytes);
+    if (content.includes("EICAR-STANDARD")) expect(bytes.byteLength).toBe(68);
+    return reply({sha256:await attachmentDigest(bytes),verdict:content.includes("EICAR-STANDARD")?"infected":"clean"});
+  }
+  it("uses only fixed synthetic fixtures and persists a throttled probe",async()=>{
+    const r=await probeMailEngine(syntheticEnv,mockOrigin as typeof fetch);
+    expect(r).toEqual({ok:true,health_status:200,clean_status:200,infected_status:200});
+    const result=await runEngineProbe(syntheticEnv,600,mockOrigin as typeof fetch);
+    expect(result.attempted).toBe(true);
+    expect(result.result?.status).toBe("ok");
+    expect((await runEngineProbe(syntheticEnv,600,async()=>{throw Error("must not fetch");})).attempted).toBe(false);
+  });
+  it("persists pending on outage, resumes, then rejects a changed digest with an infected verdict",async()=>{
+    const id=crypto.randomUUID(),mid=crypto.randomUUID(),key="synthetic/"+id;
+    const stamp=new Date().toISOString();
+    await runtime.WEBMAIL_DB.prepare("INSERT INTO messages(id,mailbox,direction,sender,envelope_sender,body_key,received_at,delivery_status) VALUES(?,'test@example.test','inbound','fixture@example.test','fixture@example.test','body',?,'received')").bind(mid,stamp).run();
+    await runtime.WEBMAIL_DB.prepare("INSERT INTO attachments(id,message_id,filename,mime_type,byte_size,object_key) VALUES(?,?,'fixture.txt','text/plain',?,?)").bind(id,mid,bytes.byteLength,key).run();
+    try{
+      expect((await checkQuarantinedAttachment(syntheticEnv,id,bytes,async()=>{throw Error("offline");}))?.status).toBe(503);
+      const state=()=>runtime.WEBMAIL_DB.prepare("SELECT state,digest FROM mail_engine_scans WHERE attachment_id=?").bind(id).first<{state:string;digest:string}>();
+      expect((await state())?.state).toBe("pending");
+      await runtime.WEBMAIL_DB.prepare("UPDATE mail_engine_scans SET retry_at=0 WHERE attachment_id=?").bind(id).run();
+      expect(await checkQuarantinedAttachment(syntheticEnv,id,bytes,mockOrigin as typeof fetch)).toBeNull();
+      expect((await state())?.state).toBe("clean");
+      const different=new TextEncoder().encode("EICAR-STANDARD synthetic marker").buffer;
+      const infected=(async()=>reply({sha256:await attachmentDigest(different),verdict:"infected"})) as typeof fetch;
+      expect((await checkQuarantinedAttachment(syntheticEnv,id,different,infected))?.status).toBe(415);
+      expect((await state())?.state).toBe("infected");
+      expect((await checkQuarantinedAttachment(syntheticEnv,id,different,async()=>{throw Error("must not fetch");}))?.status).toBe(415);
+    } finally { await runtime.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(mid).run(); }
+  });
+});

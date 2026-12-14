@@ -1,4 +1,5 @@
-import { attachmentScanEnabled, MAX_SCANNABLE_ATTACHMENT_BYTES, scannerUnavailable, verifyAttachmentScan } from "./mail-engine";
+import { checkQuarantinedAttachment } from "./mail-quarantine";
+import { attachmentScanEnabled, MAX_SCANNABLE_ATTACHMENT_BYTES, scannerUnavailable } from "./mail-engine";
 import { blockedAttachment, checkedDownload, metadataBlock } from "./attachment-policy";
 import { inlineImage } from "./inline-images";
 import type { AttachmentRow, MessageListRow, MessageRow, StoredBody } from "./types";
@@ -345,7 +346,7 @@ export async function getAttachment(
   const scan = attachmentScanEnabled(env);
   if (scan && (attachment.byte_size <= 0 || attachment.byte_size > MAX_SCANNABLE_ATTACHMENT_BYTES)) return scannerUnavailable();
   if (inlineMessageId !== undefined) return inlineImage(attachment, env.MAIL_STORE,
-    scan ? bytes=>verifyAttachmentScan(env,bytes) : undefined);
+    scan ? bytes=>checkQuarantinedAttachment(env,attachment.id,bytes) : undefined);
 
   const object = await env.MAIL_STORE.get(attachment.object_key);
   if (!object) return json({ error: "Attachment object not found" }, 404);
@@ -373,7 +374,7 @@ export async function getAttachment(
   if (scan) {
     const bytes=await object.arrayBuffer();
     if (bytes.byteLength !== attachment.byte_size) return scannerUnavailable();
-    const denied=await verifyAttachmentScan(env,bytes);
+    const denied=await checkQuarantinedAttachment(env,attachment.id,bytes);
     if (denied) return denied;
     // Serve exactly the checked bytes; never re-fetch the R2 object.
     const stream=new Response(bytes).body!;

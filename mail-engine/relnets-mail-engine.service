@@ -1,0 +1,24 @@
+[Unit]
+Description=RelNets Mail Engine (private loopback)
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/relnets-mail-engine/engine.env
+WorkingDirectory=%h/.local/share/relnets-mail-engine
+ExecStart=/usr/bin/python3 -B %h/.local/share/relnets-mail-engine/engine.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+MemoryHigh=192M
+MemoryMax=384M
+CPUQuota=60%
+TasksMax=32
+TimeoutStopSec=15
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=default.target

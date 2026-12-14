@@ -1,3 +1,4 @@
+import { attachmentScanEnabled, MAX_SCANNABLE_ATTACHMENT_BYTES, scannerUnavailable, verifyAttachmentScan } from "./mail-engine";
 import { blockedAttachment, checkedDownload, metadataBlock } from "./attachment-policy";
 import { inlineImage } from "./inline-images";
 import type { AttachmentRow, MessageListRow, MessageRow, StoredBody } from "./types";
@@ -341,7 +342,10 @@ export async function getAttachment(
   if (attachment.byte_size < 0 || attachment.byte_size > 20 * 1024 * 1024) {
     return blockedAttachment("El archivo excede el límite de descarga.");
   }
-  if (inlineMessageId !== undefined) return inlineImage(attachment, env.MAIL_STORE);
+  const scan = attachmentScanEnabled(env);
+  if (scan && (attachment.byte_size <= 0 || attachment.byte_size > MAX_SCANNABLE_ATTACHMENT_BYTES)) return scannerUnavailable();
+  if (inlineMessageId !== undefined) return inlineImage(attachment, env.MAIL_STORE,
+    scan ? bytes=>verifyAttachmentScan(env,bytes) : undefined);
 
   const object = await env.MAIL_STORE.get(attachment.object_key);
   if (!object) return json({ error: "Attachment object not found" }, 404);
@@ -366,5 +370,14 @@ export async function getAttachment(
   headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("x-content-type-options", "nosniff");
 
+  if (scan) {
+    const bytes=await object.arrayBuffer();
+    if (bytes.byteLength !== attachment.byte_size) return scannerUnavailable();
+    const denied=await verifyAttachmentScan(env,bytes);
+    if (denied) return denied;
+    // Serve exactly the checked bytes; never re-fetch the R2 object.
+    const stream=new Response(bytes).body!;
+    return checkedDownload({body:stream,size:bytes.byteLength},filename,attachment.mime_type,headers);
+  }
   return checkedDownload(object, filename, attachment.mime_type, headers);
 }

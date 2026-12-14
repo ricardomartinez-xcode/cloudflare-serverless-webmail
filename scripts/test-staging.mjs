@@ -40,7 +40,7 @@ try {
   for (const width of [390, 1280]) {
     const page = await browser.newPage({viewport:{width,height:844}});
     const errors = [];
-    page.on("pageerror", err => errors.push(err.name));
+    page.on("pageerror", err => errors.push([err.name, err.stack?.match(/\.js:\d+:\d+/)?.[0]]));
     await page.route("**/*", route => {
       if (new URL(route.request().url()).origin === origin) return route.continue();
       errors.push("unexpected external request");
@@ -68,9 +68,12 @@ try {
       ]) {
         cards.append(window.mailAttachments.card({id,name,blockedReason,size:4},document.createElement("span"),String));
       }
-      document.body.replaceChildren(cards);
+      // Keep the app mounted while the browser dispatches deferred dialog events.
+      for (const child of document.body.children) child.hidden = true;
+      cards.id = "synthetic-attachments";
+      document.body.append(cards);
     });
-    const cards = page.locator(".attachment-link");
+    const cards = page.locator("#synthetic-attachments .attachment-link");
     assert.equal(await cards.nth(0).isDisabled(), true);
     await cards.nth(2).click(); // dismiss archive prompt
     assert.deepEqual(requested, []);

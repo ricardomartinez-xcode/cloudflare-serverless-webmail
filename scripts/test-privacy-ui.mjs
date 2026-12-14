@@ -123,7 +123,13 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await page.getByText(/No se pudo leer tu perfil/).waitFor({timeout:5000});
   assert.equal(await page.locator("#privacy-save").isDisabled(),true);
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
+  // The native close event is dispatched after the dialog becomes hidden.
+  await page.evaluate(() => {
+    window.privacyClosed = new Promise(resolve =>
+      document.getElementById("privacy-dialog").addEventListener("close", () => resolve(true), {once:true}));
+  });
   await page.locator("#privacy-close").click();
-  await page.locator("#privacy-dialog").waitFor({state:"hidden",timeout:5000});
+  await page.waitForFunction(() => window.privacyClosed, null, {timeout:5000});
+  assert.ok(await page.locator("#privacy-dialog").isHidden());
   console.log("Privacy UI OK",width);
 }

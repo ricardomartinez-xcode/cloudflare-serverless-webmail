@@ -76,7 +76,9 @@ export async function verifyAttachmentScan(env: Env, bytes: ArrayBuffer, fetcher
 
 /** Fixed synthetic fixtures only; no request-supplied URL, content, mailbox or object. */
 export async function probeMailEngine(env: Env, fetcher:typeof fetch=fetch) {
-  const h=await callOrigin(env,"/v1/health",new ArrayBuffer(0),fetcher);
+  // A non-empty fixed-length payload survives proxy normalization of POST
+  // requests; the origin intentionally requires a unique Content-Length.
+  const h=await callOrigin(env,"/v1/health",encode.encode("{}").buffer,fetcher);
   if (h.value?.ok!==true || h.value.scannerConfigured!==true) {
     return {ok:false,health_status:h.status,clean_status:0,infected_status:0};
   }

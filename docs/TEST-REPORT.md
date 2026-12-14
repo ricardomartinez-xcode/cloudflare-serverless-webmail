@@ -60,3 +60,13 @@ Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731e
 | Disponibilidad pública | Sin respuesta HTTP desde Astraea y Hermes | node scripts/check-public-health.mjs también falló localmente en ambas rutas. En CI se emite una advertencia independiente si falla. Una portada HTML y un JSON de salud válidos no verifican buzones ni entrega. |
 
 El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49206374737) detectó TypeError después de la vista de 390 px. La prueba de adjuntos retiraba el DOM de la aplicación cuando aún podía ejecutarse el manejador de cierre que consulta recent-security. La traza original solo registraba el tipo de error. Se conserva el DOM, se espera el evento close y se registra la posición del error sin su contenido. Dos repeticiones locales consecutivas correctas en ambos tamaños. La sonda HTTPS pasó seis escenarios simulados en una ejecución manual con fetch sustituido, incluidos redirección, servicio distinto, JSON inválido, tipo de portada incorrecto y fallo de red.
+
+## Enlaces y respuestas · e1fbd4c
+
+| Prueba local | Resultado | Alcance |
+| --- | --- | --- |
+| Chromium 390 y 1280 px, test-reader | Pasó | HTML con caracteres invisibles y dominio engañoso, repetición de acortadores, IP, IDN, dominio coincidente, texto de script descartado y cambio de dirección dentro del dominio. Confirmación sin consulta firmada, URL conservada, red interceptada. |
+| Staging 390 y 1280 px | Pasó | Recuperación sintética, aceptación y cancelación de Reply-To, destinatario correcto, bloqueo de destinatarios ambiguos y botón oculto en solo lectura. Datos de cuenta y mensajes simulados, sin envío. |
+| Vitest, TypeScript, check:ui y check:secrets | Pasaron | 55/55 en ocho archivos con un proceso. Sin prueba real de entregabilidad ni medición de precisión. |
+| Dry-run | Pasó | Worker 252.49 KiB y gzip 59.73 KiB, sin variación. Los cambios del navegador son assets separados. Sin medición de latencia. |
+| Árbol temporal e5a462d con e1fbd4c y 803d907 | Pasó | TypeScript, lector y staging a ambos tamaños, 61/61 en nueve archivos. Sin merge ni autenticación federada real. |

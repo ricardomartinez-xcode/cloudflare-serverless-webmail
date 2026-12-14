@@ -4,7 +4,7 @@ import { extname, join, relative } from "node:path";
 const root = process.cwd();
 const excluded = new Set([".git", ".wrangler", "node_modules", "dist", "coverage"]);
 const textExtensions = new Set([
-  ".css", ".d.ts", ".html", ".js", ".json", ".jsonc", ".md", ".mjs", ".sql", ".svg", ".ts", ".txt", ".yml", ".yaml", ""
+  ".css", ".d.ts", ".html", ".js", ".json", ".jsonc", ".md", ".mjs", ".py", ".sql", ".svg", ".ts", ".txt", ".yml", ".yaml", ""
 ]);
 const assignments = [
   "AUTH_ENCRYPTION_KEY",

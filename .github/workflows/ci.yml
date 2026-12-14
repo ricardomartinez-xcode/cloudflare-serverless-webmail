@@ -35,6 +35,8 @@ jobs:
         run: npm run test:staging
       - name: Tests
         run: npm test
+      - name: Test release verifier with synthetic data
+        run: python3 -B scripts/test_verify_release.py
       - name: Check committed secrets
         run: npm run check:secrets
       - name: Validate D1 migrations locally

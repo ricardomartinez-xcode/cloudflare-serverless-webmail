@@ -1,0 +1,11 @@
+[Unit]
+Description=RelNets image-only egress policy
+After=network-online.target
+Wants=network-online.target
+Before=relnets-mail-image.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/relnets-mail-image/egress.nft
+RemainAfterExit=yes
+# Keep the deny policy even when this service stops; remove only explicitly.

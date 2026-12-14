@@ -1,0 +1,42 @@
+[Unit]
+Description=RelNets isolated image request
+Requires=relnets-mail-image-firewall.service
+After=relnets-mail-image-firewall.service
+
+[Service]
+Type=exec
+User=relnets-image
+Group=relnets-image
+ExecStart=/usr/bin/python3 -I -B -c "import sys; sys.path.insert(0,'/usr/local/lib/relnets-mail-image'); import runpy; runpy.run_module('image_worker',run_name='__main__')"
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/run/user -/run/dbus -/run/credentials
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+# A reviewed activation must add exact IPAddressAllow entries.
+SocketBindDeny=any
+SystemCallArchitectures=native
+UMask=0077
+MemoryMax=192M
+MemorySwapMax=0
+CPUQuota=60%
+TasksMax=8
+LimitNOFILE=32
+RuntimeMaxSec=18
+TimeoutStopSec=2

@@ -1,0 +1,15 @@
+# Consolidación de entrega — 2026-12-14
+
+## Una sola versión candidata
+PR 26 (integration/mail-security-auth-20261213 -> main) is the release integration point. PR 24 (Codex Security/Privacy), PR 25 (Tenant OIDC), and PR 27 (SMTP2GO) are upstream inputs, not independent production deployments.
+At checkpoint eb328e8, the candidate includes the full history of PR 24 at 6be9796, PR 25 at 7731eb3, and PR 27 at 71c8078 plus the merge of the latest Codex recovery drill. All 16 remote heads observed (including main and the integration branch) were ancestors of the candidate. The 11 historical feature/fix heads were already ancestors of main. The local repository originally used a shallow checkout with a main-only fetch refspec; a full fetch and unshallow were required to establish ancestry correctly.
+No production migration or deployment has been performed for this checkpoint.
+
+## Release checks (repeat immediately before promotion)
+- Coordinate a short release freeze with Codex and check all remote heads and open PRs. Fetch explicit refs using `git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'` in a full-history checkout. Check the exact live remote SHAs against local refs; avoid relying on a default main-only fetch.
+- Verify `git merge-base --is-ancestor <source-sha> <candidate-sha>` for main and every in-scope branch head. Review changes and integration tests in addition to ancestry; a merge can still contain a regression. New commits require integration and fresh CI.
+- Use PR 26 only for promotion. Keep PRs 24/25/27 traceable and their source branches intact until the release passes. Prefer a history-preserving merge, not squash/rebase, so ancestry can be verified after release.
+- Apply additive migrations 0007 (tenant signup), 0008 (privacy), 0009 (SMTP2GO reservations) only with verified backup, isolated restoration, and approved release sequence. Verify local and isolated staging and exact artifact/production configuration. Check DNS/routing, real mail and auth tests, quotas and rollback.
+- Keep signup and SMTP2GO flags off until their own release gates pass; OIDC and Turnstile currently disabled. Integrating source does not imply enabling unfinished or unverified features. See TENANT-SIGNUP.md and SMTP2GO-TRANSPORT.md. Internal routing, external account sync, migration, full antivirus/proxy and MFA are not delivered by this candidate.
+- Before deleting any source branch, verify its latest remote head is an ancestor of deployed main, no unique changes or active work remain, and Codex has stopped writing to it. Close/link superseded PRs with exact release commit and evidence. Use an expected-head lease for deletions to avoid racing new work. Keep main; never force push. Preserve rollback version and documentation.
+- After promotion, verify deployed worker version, live health and authorized smoke tests; compare all remaining heads against main. Document any intentional active branch with owner and purpose. Do not silently discard unmerged work.

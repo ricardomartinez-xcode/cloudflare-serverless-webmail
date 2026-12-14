@@ -17,7 +17,7 @@ export function remoteImageUrl(raw:string):string|null {
     return u.href;
   }catch{return null}
 }
-async function boundedBody(body:ReadableStream<Uint8Array>|null,max:number):Promise<Uint8Array|null>{
+async function boundedBody(body:ReadableStream<Uint8Array>|null,max:number):Promise<Uint8Array<ArrayBuffer>|null>{
   if(!body)return null;
   const reader=body.getReader(),out=new Uint8Array(max);
   let n=0;

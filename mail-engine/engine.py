@@ -108,6 +108,8 @@ def fetch_image(url):
     # Separate origin-side policy from the Worker's message authorization.
     # Default closed: operator must approve exact hosts and egress isolation.
     allowed={h.strip().lower() for h in os.environ.get("MAIL_IMAGE_HOST_ALLOWLIST","").split(",") if h.strip()}
+    if not isinstance(url,str) or not 1<=len(url)<=4096:
+        raise Rejected("invalid_destination")
     try:
         candidate=urlsplit(url).hostname
     except (ValueError,TypeError):

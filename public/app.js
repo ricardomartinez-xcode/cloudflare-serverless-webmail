@@ -384,10 +384,15 @@
     state.session = null;
     state.csrfToken = null;
     state.activeMailboxId = null;
+    state.selectedMessage = null;
+    state.selectedId = null;
+    state.messages = [];
+    elements.readerContent.replaceChildren();
+    elements.list.replaceChildren();
     state.section = "mail";
     if (state.listController) state.listController.abort();
     if (state.readerController) state.readerController.abort();
-    for (const dialog of [elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
+    for (const dialog of [privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
@@ -973,28 +978,38 @@
     const body = createElement("section", "message-body");
     const pre = createElement("pre", null, message.text || "Este mensaje no tiene contenido de texto.");
     body.append(pre);
+    let reader;
     if (message.hasHtml && message.html) {
-      pre.hidden = true;
+      const profile = state.session?.privacy?.profile || "maximum";
+      pre.hidden = profile !== "maximum";
       const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión de texto");
       htmlToggle.type = "button";
       const frame = createElement("iframe", "message-html-frame");
       frame.title = "Versión HTML aislada del mensaje";
-      frame.hidden = false;
+      frame.hidden = !pre.hidden;
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
-      frame.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
-      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:; media-src https:; form-action 'none'; base-uri 'none'; script-src 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{color:#111827;background:#fff;font:14px/1.55 system-ui,sans-serif}body{margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#9a3412}pre{white-space:pre-wrap}</style>${message.html}`;
-      htmlToggle.addEventListener("click", () => {
-        frame.hidden = !frame.hidden;
-        pre.hidden = !frame.hidden;
-        htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
-      });
-      body.prepend(htmlToggle);
-      body.append(frame);
+      try {
+        reader = window.mailReader.mount(body, frame, message.html, message, profile);
+      } catch {
+        pre.hidden = false;
+        body.prepend(createElement("p", "field-help", "Vista HTML no disponible. Se muestra solo texto."));
+      }
+      if (reader) {
+        if (frame.hidden) htmlToggle.textContent = "Ver versión HTML segura";
+        htmlToggle.addEventListener("click", () => {
+          reader.setVisible(frame.hidden);
+          pre.hidden = !frame.hidden;
+          htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
+        });
+        body.prepend(htmlToggle);
+        body.append(frame);
+      }
     } else if (message.hasHtml && !message.text) {
       body.append(createElement("p", "field-help", "La alternativa HTML no está disponible para mostrar."));
     }
 
+    window.mailReader?.warning(body, message, reader);
     append(article, toolbar, head, body);
 
     if (message.attachments.length) {
@@ -1006,18 +1021,9 @@
         if (!id) continue;
         const name = String(rawAttachment.filename || rawAttachment.name || "archivo");
         const size = Number(rawAttachment.byteSize ?? rawAttachment.byte_size ?? rawAttachment.size) || 0;
-        const link = createElement("a", "attachment-link");
-        link.href = `/api/attachments/${encodeURIComponent(id)}`;
-        link.download = name;
-        const icon = createElement("span", "attachment-icon");
-        icon.append(createIcon("download"));
-        const copy = createElement("span", "attachment-copy");
-        append(copy,
-          createElement("span", "attachment-name", name),
-          createElement("span", "attachment-meta", size ? `${formatBytes(size)} · Descargar` : "Descargar")
-        );
-        append(link, icon, copy);
-        grid.append(link);
+        grid.append(window.mailAttachments.card({
+          id, name, size, blockedReason: rawAttachment.blockedReason
+        }, createIcon("download"), formatBytes));
       }
       append(section, heading, grid);
       article.append(section);
@@ -1074,6 +1080,7 @@
           // Reading still succeeds if the optional read-state update does not.
         }
       }
+      if (controller.signal.aborted || state.selectedId !== id) return;
       updateCardSelection();
       if (card && listMessage) updateMessageCardAccessibility(card, listMessage, true);
       renderReader(message);
@@ -1196,6 +1203,18 @@
     if (!mailbox || mailbox.status !== "active" || mailbox.role === "readonly") {
       showToast("Este buzón no tiene permiso de envío.", true);
       return;
+    }
+    if (replyMessage?.direction === "inbound") {
+      const {sender, replyTo} = replyMessage;
+      // A single untrusted header must never expand into multiple composer recipients.
+      if ([sender, replyTo].some(value => /[,;\s<>\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(value))) {
+        showToast("Dirección de respuesta ambigua. Redacta un mensaje nuevo con una dirección verificada.", true);
+        return;
+      }
+      if (replyTo && replyTo !== sender && !window.confirm(
+        "La respuesta irá a otra dirección.\nRemitente: " + sender + "\nDestino: " + replyTo +
+        "\nVerifica el destino antes de compartir información. ¿Preparar respuesta?"
+      )) return;
     }
     state.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearComposer();
@@ -1405,6 +1424,7 @@
   }
 
   function handleGlobalKeys(event) {
+    if (privacyDialog.open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1452,6 +1472,8 @@
       const config = await apiFetch("/api/auth/config");
       const sso = config && config.sso;
       if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
+      const signupLink = byId("signup-link");
+      if (signupLink) signupLink.hidden = !(sso?.enabled && Array.isArray(config.signup?.domains) && config.signup.domains.length);
       const turnstile = config && config.turnstile;
       if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
       elements.turnstileContainer.hidden = false;
@@ -1470,6 +1492,213 @@
       // The login endpoint remains the authority if optional challenge config cannot load.
     }
   }
+
+  const privacyDialog = byId("privacy-dialog");
+  const privacyForm = byId("privacy-form");
+  const privacyPath = "/api/preferences/privacy";
+  let privacyRead = 0;
+  let savingPrivacy = false;
+
+  const sessionPanel = byId("account-sessions");
+  const sessionPath = "/api/account/sessions";
+  const sessionStatus = byId("session-status");
+  const sessionList = byId("session-list");
+  const securityEvents = byId("security-activity");
+  const closeOthers = byId("revoke-others");
+  const sessionRefresh = byId("session-refresh");
+  const eventLabels = {
+    "auth.login_succeeded": "Inicio de sesión",
+    "auth.oidc_login_succeeded": "Inicio de sesión con SSO",
+    "auth.login_failed": "Intento de acceso fallido",
+    "auth.logout": "Cierre de sesión",
+    "auth.logout_all": "Cierre de todas las sesiones",
+    "auth.session_revoked": "Revocación de acceso",
+    "auth.password_changed": "Cambio de contraseña",
+    "auth.recovery_code_consumed": "Uso de código de recuperación"
+  };
+  let sessionRequest = 0;
+
+  function sessionTime(value, label = "") {
+    const time = createElement("time", null, label + new Date(value).toLocaleString("es-MX", {
+      dateStyle:"medium", timeStyle:"short"
+    }));
+    time.dateTime = value;
+    return time;
+  }
+
+  function clearSessionPanel() {
+    sessionRequest++;
+    sessionList.replaceChildren();
+    securityEvents.replaceChildren();
+    sessionStatus.textContent = "";
+    closeOthers.hidden = true;
+    closeOthers.disabled = false;
+    byId("recent-security").hidden = true;
+    sessionRefresh.disabled = false;
+  }
+
+  function selectSecuritySection(sessions) {
+    clearSessionPanel();
+    privacyForm.hidden = sessions;
+    sessionPanel.hidden = !sessions;
+    byId("show-privacy").setAttribute("aria-pressed", String(!sessions));
+    byId("show-sessions").setAttribute("aria-pressed", String(sessions));
+    if (sessions) loadAccountSessions();
+  }
+
+  function renderAccountSessions(data) {
+    for (const session of data.sessions) {
+      const item = createElement("li", session.current ? "current-session" : null);
+      const info = createElement("div");
+      append(info, createElement("strong", null, session.current ? "Esta sesión · " + session.device : session.device),
+        sessionTime(session.createdAt, "Inicio · "), sessionTime(session.lastSeenAt, "Última actividad · "));
+      item.append(info);
+      if (!session.current) {
+        const button = createElement("button", "text-button", "Cerrar sesión");
+        button.type = "button";
+        button.setAttribute("aria-label", "Cerrar sesión en " + session.device);
+        button.addEventListener("click", () => revokeSessions(session.id,
+          "¿Cerrar la sesión de " + session.device + "? Se conservará esta sesión."));
+        item.append(button);
+      }
+      sessionList.append(item);
+    }
+    closeOthers.hidden = !data.sessions.some(item => !item.current);
+    for (const event of data.events) {
+      const label = eventLabels[event.action];
+      if (!label) continue;
+      const row = createElement("li");
+      append(row, createElement("span", null, label), sessionTime(event.at));
+      securityEvents.append(row);
+    }
+    byId("recent-security").hidden = !securityEvents.childElementCount;
+  }
+
+  async function loadAccountSessions(notice = "") {
+    clearSessionPanel();
+    const current = sessionRequest;
+    sessionRefresh.disabled = true;
+    sessionStatus.textContent = notice || "Consultando sesiones…";
+    try {
+      const data = await apiFetch(sessionPath, {signal:AbortSignal.timeout(10000)});
+      if (current !== sessionRequest || !privacyDialog.open) return;
+      renderAccountSessions(data);
+      sessionStatus.textContent = notice;
+    } catch {
+      if (current !== sessionRequest) return;
+      sessionStatus.textContent = notice + " No se pudieron consultar las sesiones. Pulsa Actualizar.";
+    } finally {
+      if (current === sessionRequest) sessionRefresh.disabled = false;
+    }
+  }
+
+  async function revokeSessions(target, question) {
+    if (!state.session || sessionRefresh.disabled || !confirm(question)) return;
+    const current = ++sessionRequest;
+    sessionPanel.querySelectorAll("button").forEach(button => { button.disabled = true; });
+    sessionStatus.textContent = "Cerrando sesiones…";
+    sessionStatus.focus();
+    try {
+      const result = await apiFetch(sessionPath, {
+        method:"POST", body:JSON.stringify({target}), signal:AbortSignal.timeout(10000)
+      });
+      if (current !== sessionRequest) return;
+      await loadAccountSessions("Sesiones cerradas: " + result.revoked + ". Esta sesión sigue activa.");
+    } catch {
+      if (current !== sessionRequest) return;
+      clearSessionPanel();
+      sessionStatus.textContent = "No se pudo confirmar el cierre. Pulsa Actualizar para comprobarlo.";
+    }
+  }
+
+  byId("show-privacy").addEventListener("click", () => selectSecuritySection(false));
+  byId("show-sessions").addEventListener("click", () => selectSecuritySection(true));
+  sessionRefresh.addEventListener("click", () => loadAccountSessions());
+  closeOthers.addEventListener("click", () => revokeSessions("others",
+    "¿Cerrar todas las demás sesiones de correo? Esta sesión seguirá activa."));
+  privacyDialog.addEventListener("close", clearSessionPanel);
+
+  function privacyBusy(busy) {
+    byId("privacy-choices").disabled = busy;
+    byId("privacy-save").disabled = busy;
+    byId("privacy-reset").disabled = busy;
+  }
+
+  function applyPrivacy(session, settings) {
+    if (session !== state.session) return;
+    const previous = session.privacy?.profile || "maximum";
+    session.privacy = settings;
+    if (previous !== (settings?.profile || "maximum") && state.selectedMessage) {
+      renderReader(state.selectedMessage);
+    }
+  }
+
+  async function refreshPrivacy(session) {
+    const current = ++privacyRead;
+    try {
+      const settings = await apiFetch(privacyPath, {signal: AbortSignal.timeout(5000)});
+      if (current !== privacyRead || session !== state.session) return;
+      if (!["balanced","maximum","compatibility"].includes(settings?.profile) ||
+          !Number.isSafeInteger(settings.revision)) throw new Error();
+      applyPrivacy(session, settings);
+      privacyForm.elements.profile.value = settings.profile;
+      privacyBusy(false);
+      byId("privacy-status").textContent = "";
+    } catch {
+      if (current !== privacyRead || session !== state.session) return;
+      applyPrivacy(session, null);
+      privacyBusy(true);
+      privacyForm.reset();
+      byId("privacy-status").textContent = "No se pudo leer tu perfil. Usamos protección máxima hasta volver a consultarlo.";
+    }
+  }
+
+  byId("privacy-button").addEventListener("click", () => {
+    if (!state.session) return;
+    privacyBusy(true);
+    privacyForm.reset();
+    byId("privacy-status").textContent = "Consultando preferencias…";
+    selectSecuritySection(false);
+    privacyDialog.showModal();
+    refreshPrivacy(state.session);
+  });
+  byId("privacy-close").addEventListener("click", () => privacyDialog.close());
+  privacyDialog.addEventListener("cancel", event => {
+    if (savingPrivacy) event.preventDefault();
+  });
+  byId("privacy-reset").addEventListener("click", () => {
+    privacyForm.elements.profile.value = "balanced";
+    byId("privacy-status").textContent = "Pulsa Guardar para aplicar el perfil recomendado.";
+  });
+  privacyForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const session = state.session;
+    if (savingPrivacy || !session?.privacy || byId("privacy-save").disabled) return;
+    const profile = privacyForm.elements.profile.value;
+    savingPrivacy = true;
+    privacyBusy(true);
+    byId("privacy-close").disabled = true;
+    byId("show-sessions").disabled = true;
+    byId("privacy-status").textContent = "Guardando…";
+    try {
+      const settings = await apiFetch(privacyPath, {
+        method: "PUT", body: JSON.stringify({profile, revision: session.privacy.revision}),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (session !== state.session) return;
+      applyPrivacy(session, settings);
+      privacyDialog.close();
+      showToast("Perfil de privacidad guardado.");
+    } catch (error) {
+      if (session !== state.session) return;
+      byId("privacy-status").textContent = friendlyError(error, "No se pudo confirmar el cambio. Vuelve a abrir el panel.");
+      if (error.status !== 409) privacyBusy(false);
+    } finally {
+      savingPrivacy = false;
+      byId("privacy-close").disabled = false;
+      byId("show-sessions").disabled = false;
+    }
+  });
 
   async function loadSession() {
     try {
@@ -1494,13 +1723,14 @@
       state.counts = { inbox: null, sent: null, trash: null, spam: null };
       renderCounts();
       showReaderPlaceholder();
+      refreshPrivacy(state.session);
       await loadMessages();
       refreshCounts();
     } catch (error) {
       if (error instanceof ApiError && error.status !== 401) {
         showLogin("No pudimos verificar la sesión. Inténtalo de nuevo.");
       } else {
-        showLogin("");
+        showLogin(new URLSearchParams(location.search).has("auth_error") ? "No se pudo completar el acceso o registro. Comprueba tu identidad y elige otra dirección si es necesario." : "");
       }
     }
   }

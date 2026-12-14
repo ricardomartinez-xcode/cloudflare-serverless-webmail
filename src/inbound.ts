@@ -45,7 +45,7 @@ async function cleanupObjects(env: Env, keys: string[]): Promise<void> {
     try {
       await env.MAIL_STORE.delete(key);
     } catch (error) {
-      console.error("r2_cleanup_failed", { key, error });
+      console.error("r2_cleanup_failed");
     }
   }
 }
@@ -86,7 +86,7 @@ export async function storeInboundMessage(
       "SELECT id FROM messages WHERE mailbox = ? AND direction = 'inbound' AND message_id = ?"
     ).bind(mailbox, headerMessageId).first<{ id: string }>();
     if (duplicate) {
-      console.info("inbound_duplicate_ignored", { mailbox, messageId: headerMessageId });
+      console.info("inbound_duplicate_ignored");
       return;
     }
   }
@@ -134,7 +134,7 @@ export async function storeInboundMessage(
       "SELECT id FROM messages WHERE mailbox = ? AND direction = 'inbound' AND message_id = ?"
     ).bind(mailbox, dedupeId).first<{ id: string }>();
     if (duplicate) {
-      console.info("inbound_duplicate_ignored", { mailbox, messageId: dedupeId });
+      console.info("inbound_duplicate_ignored");
       return;
     }
   }
@@ -274,7 +274,7 @@ export async function storeInboundMessage(
       "SELECT id FROM messages WHERE mailbox = ? AND direction = 'inbound' AND message_id = ?"
     ).bind(mailbox, dedupeId).first<{ id: string }>();
     if (racedDuplicate) {
-      console.info("inbound_duplicate_race_ignored", { mailbox, messageId: dedupeId });
+      console.info("inbound_duplicate_race_ignored");
       return;
     }
     const reason = error instanceof Error ? error.message : "";
@@ -286,8 +286,6 @@ export async function storeInboundMessage(
   }
 
   console.info("inbound_stored", {
-    messageId: id,
-    mailbox,
     rawSize: raw.byteLength,
     attachments: preparedAttachments.length
   });

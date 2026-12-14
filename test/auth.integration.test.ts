@@ -205,3 +205,184 @@ describe("one-time setup and recovery", () => {
     expect((await recover()).status).toBe(401);
   });
 });
+
+describe("synthetic MIME delivery through authenticated inline preview", () => {
+  it("stores a related image once and checks membership again after revocation", async () => {
+    const user = await createUser();
+    const mailbox = "ae3c7a10-2de1-4aac-8a6e-7202130e6101";
+    const to = "recalc@relead.com.mx";
+    const now = new Date().toISOString();
+    await env.WEBMAIL_DB.prepare("UPDATE mailbox_provisioning SET status='active', mode='catch_all' WHERE mailbox_id=?").bind(mailbox).run();
+    await env.WEBMAIL_DB.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'readonly',?,?)")
+      .bind(mailbox,user.id,now,now).run();
+    const messageId = "<" + crypto.randomUUID() + "@example.test>";
+    const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const raw = [
+      "From: sender@example.test", "To: " + to, "Message-ID: " + messageId,
+      "Subject: Synthetic newsletter", "MIME-Version: 1.0",
+      'Content-Type: multipart/related; boundary="fixture"', "",
+      "--fixture", "Content-Type: text/html; charset=utf-8", "", '<img src="cid:logo@test">',
+      "--fixture", "Content-Type: image/png", "Content-ID: <logo@test>",
+      'Content-Disposition: inline; filename="logo.png"', "Content-Transfer-Encoding: base64",
+      "", image, "--fixture--", ""
+    ].join("\r\n");
+    for (let i = 0; i < 2; i++) {
+      await worker.email({
+        from: "sender@example.test", to, rawSize: raw.length, raw: new Response(raw).body!,
+        headers: new Headers({"message-id": messageId}),
+        async forward() { throw new Error("Unexpected forward"); },
+        async reply() { throw new Error("Unexpected reply"); },
+        setReject(reason: string) { throw new Error(reason); }
+      }, env);
+    }
+    const rows = await env.WEBMAIL_DB.prepare("SELECT id FROM messages WHERE message_id=?").bind(messageId).all<{id:string}>();
+    expect(rows.results).toHaveLength(1);
+    const id = rows.results[0].id;
+    const { cookie } = await login("alice", user.password);
+    const headers = { cookie };
+    const response = await dispatch("/api/messages/" + id, {headers});
+    expect(response.status).toBe(200);
+    const message = await response.json<{html:string; attachments:{id:string; contentId:string}[]}>();
+    expect(message.html).toContain("cid:logo@test");
+    expect(message.attachments).toHaveLength(1);
+    expect(message.attachments[0].contentId).toContain("logo@test");
+    const path = "/api/messages/" + id + "/inline/" + message.attachments[0].id;
+    expect((await dispatch(path)).status).toBe(401);
+    const preview = await dispatch(path, {headers});
+    expect(preview.status).toBe(200);
+    expect(btoa(String.fromCharCode(...new Uint8Array(await preview.arrayBuffer())))).toBe(image);
+    await env.WEBMAIL_DB.prepare("DELETE FROM mailbox_members WHERE user_id=?").bind(user.id).run();
+    expect((await dispatch(path, {headers})).status).toBe(403);
+  });
+});
+
+describe("private reader settings", () => {
+  const path = "/api/preferences/privacy";
+  async function account(name: string, role: "admin" | "user" = "user") {
+    const {password} = await createUser({login:name,globalRole:role});
+    const {cookie,body} = await login(name,password);
+    const read = () => dispatch(path,{headers:{cookie}});
+    const save = (data:unknown, csrf = body.csrfToken!, origin = "https://mail.relead.com.mx") =>
+      dispatch(path,{method:"PUT",headers:{cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"},body:JSON.stringify(data)});
+    return {read,save,password};
+  }
+
+  it("keeps profiles per account, including admins, and restores a preference after login", async () => {
+    const alice = await account("profile-alice");
+    const bob = await account("profile-bob","admin");
+    const initial = await alice.read();
+    expect(initial.headers.get("cache-control")).toContain("no-store");
+    expect(await initial.json()).toEqual({profile:"balanced",revision:0});
+    expect((await alice.save({profile:"maximum",revision:0})).status).toBe(200);
+    expect(await (await bob.read()).json()).toEqual({profile:"balanced",revision:0});
+    expect((await bob.save({profile:"compatibility",revision:0})).status).toBe(200);
+    const {cookie} = await login("profile-alice",alice.password);
+    expect(await (await dispatch(path,{headers:{cookie}})).json()).toEqual({profile:"maximum",revision:1});
+    expect(await (await bob.read()).json()).toEqual({profile:"compatibility",revision:1});
+  });
+
+  it("rejects missing auth, CSRF, cross-origin writes, unknown options and overlong requests", async () => {
+    expect((await dispatch(path)).status).toBe(401);
+    const {read,save} = await account("profile-checks");
+    const data = {profile:"maximum",revision:0};
+    expect((await save(data,"")).status).toBe(403);
+    expect((await save(data,undefined,"https://other.test")).status).toBe(403);
+    for (const invalid of [{...data,userId:"someone"}, {...data,sandbox:false}, {...data,profile:"off"}, {...data,revision:-1}]) {
+      expect((await save(invalid)).status).toBe(400);
+    }
+    expect((await save({...data,profile:"x".repeat(600)})).status).toBe(413);
+    expect(await (await read()).json()).toEqual({profile:"balanced",revision:0});
+  });
+
+  it("prevents stale writes at creation and on update and supports resetting", async () => {
+    const {read,save} = await account("profile-version");
+    expect((await save({profile:"maximum",revision:0})).status).toBe(200);
+    expect((await save({profile:"compatibility",revision:0})).status).toBe(409);
+    expect((await save({profile:"balanced",revision:1})).status).toBe(200);
+    expect((await save({profile:"compatibility",revision:1})).status).toBe(409);
+    expect(await (await read()).json()).toEqual({profile:"balanced",revision:2});
+  });
+});
+
+describe("account session management", () => {
+  const path = "/api/account/sessions";
+  type Login = Awaited<ReturnType<typeof login>>;
+  const get = (session: Login) => dispatch(path, {headers:{cookie:session.cookie}});
+  const post = (session: Login, target: string, csrf = session.body.csrfToken!,
+    origin = "https://mail.relead.com.mx") => dispatch(path, {
+    method:"POST", headers:{cookie:session.cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"},
+    body:JSON.stringify({target})
+  });
+  const list = async (session: Login) => (await get(session)).json<{
+    sessions: {id?:string;current:boolean;device:string}[];
+    events: {action:string;at:string}[];
+  }>();
+
+  it("shows only active sessions, minimizes device data and scopes security events", async () => {
+    const alice = await createUser();
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",alice.password);
+    const other = await login("bob",bob.password);
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET user_agent=? WHERE user_id=?")
+      .bind("private-marker (iPhone) Safari/123",alice.id).run();
+    const second = await login("alice",alice.password);
+    const stale = await login("alice",alice.password);
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET last_seen_at='2000-01-01T00:00:00.000Z' WHERE token_hash=?")
+      .bind(await sha256(stale.cookie.split("=")[1])).run();
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET expires_at='2000-01-01T00:00:00.000Z' WHERE token_hash=?")
+      .bind(await sha256(second.cookie.split("=")[1])).run();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO audit_logs(id,action,resource_type,resource_id,created_at,metadata_json)
+      VALUES(?, 'auth.login_failed','user',?,?,?)`).bind(crypto.randomUUID(),alice.id,new Date().toISOString(),'{"reason":"private-marker"}').run();
+    const response = await get(current);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const data = await list(current);
+    expect(data.sessions).toHaveLength(1);
+    expect(data.sessions[0]).toMatchObject({current:true,device:"Safari · iOS"});
+    expect(data.sessions[0]).not.toHaveProperty("id");
+    expect(JSON.stringify(data)).not.toMatch(/private-marker|ip_hash|user_agent|token|metadata|resource_id/i);
+    expect(data.events.filter(e => e.action === "auth.login_failed")).toHaveLength(1);
+    expect((await list(other)).events.map(e => e.action)).toEqual(["auth.login_succeeded"]);
+  });
+
+  it("revokes another login once, keeps this one and records one audit entry", async () => {
+    const user = await createUser();
+    const current = await login("alice",user.password);
+    const other = await login("alice",user.password);
+    const target = (await list(current)).sessions.find(item => !item.current)!.id!;
+    expect(await (await post(current,target)).json()).toEqual({revoked:1});
+    expect((await get(other)).status).toBe(401);
+    expect((await post(current,target)).status).toBe(404);
+    expect((await list(current)).events.filter(e => e.action === "auth.session_revoked")).toHaveLength(1);
+  });
+
+  it("denies unauthenticated, foreign, current, cross-origin and non-CSRF revocations", async () => {
+    const user = await createUser({globalRole:"admin"});
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",user.password);
+    const other = await login("bob",bob.password);
+    const rowId = (id:string) => env.WEBMAIL_DB.prepare("SELECT id FROM sessions WHERE user_id=?").bind(id).first<string>("id");
+    expect((await dispatch(path)).status).toBe(401);
+    expect((await post(current,(await rowId(bob.id))!)).status).toBe(404);
+    expect((await post(current,(await rowId(user.id))!)).status).toBe(404);
+    expect((await post(current,"others","")).status).toBe(403);
+    expect((await post(current,"others",undefined,"https://other.test")).status).toBe(403);
+    expect((await post(current,"all")).status).toBe(400);
+    expect((await get(other)).status).toBe(200);
+    expect((await list(current)).events.some(e => e.action === "auth.session_revoked")).toBe(false);
+  });
+
+  it("closes all other sessions without changing the caller or another account", async () => {
+    const user = await createUser();
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",user.password);
+    const second = await login("alice",user.password);
+    const third = await login("alice",user.password);
+    const foreign = await login("bob",bob.password);
+    expect(await (await post(current,"others")).json()).toEqual({revoked:2});
+    expect((await get(second)).status).toBe(401);
+    expect((await get(third)).status).toBe(401);
+    expect((await get(foreign)).status).toBe(200);
+    expect(await (await post(current,"others")).json()).toEqual({revoked:0});
+    expect((await list(current)).sessions).toHaveLength(1);
+  });
+});

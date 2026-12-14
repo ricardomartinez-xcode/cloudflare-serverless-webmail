@@ -1,4 +1,6 @@
+import { accountSessions } from "./account-sessions";
 import { storeInboundMessage } from "./inbound";
+import { privacyPreferences } from "./privacy";
 import {
   authenticateRequest,
   cleanupAuthRecords,
@@ -9,6 +11,7 @@ import {
 } from "./auth";
 import { handleAdminRequest } from "./admin";
 import { handleOidcRequest, oidcAvailable } from "./oidc";
+import { signupDomains } from "./tenant-signup";
 import {
   bulkUpdateMessages,
   deleteMessage,
@@ -130,10 +133,14 @@ async function handleFetch(
       },
       password: { minLength: 12, maxLength: 256 },
       sso: { enabled: oidcAvailable(env), provider: "Relnets Keycloak" },
+      signup: { domains: oidcAvailable(env) ? signupDomains(env) : [] },
       mailDomains: mailDomains(env),
       brand: "Mail RelNets"
     });
   }
+
+  const oidcResponse = await handleOidcRequest(request, env);
+  if (oidcResponse) return oidcResponse;
 
   if (isPublicAuthPath(url.pathname)) {
     const response = await handlePublicAuth(request, env);
@@ -156,6 +163,14 @@ async function handleFetch(
 
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       await requireCsrf(request, principal);
+    }
+
+    if (url.pathname === "/api/account/sessions") {
+      return accountSessions(request, env, principal);
+    }
+
+    if (url.pathname === "/api/preferences/privacy") {
+      return privacyPreferences(request, env, principal);
     }
 
     if (url.pathname === "/api/messages" && request.method === "GET") {
@@ -189,6 +204,12 @@ async function handleFetch(
       return json({ error: "Method not allowed" }, 405);
     }
 
+    const inlineMatch = url.pathname.match(/^\/api\/messages\/([a-f0-9-]+)\/inline\/([a-f0-9-]+)$/i);
+    if (inlineMatch) {
+      if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+      return getAttachment(inlineMatch[2], env, principal, inlineMatch[1]);
+    }
+
     const attachmentMatch = url.pathname.match(/^\/api\/attachments\/([a-f0-9-]+)$/i);
     if (attachmentMatch) {
       if (request.method === "GET") return getAttachment(attachmentMatch[1], env, principal);
@@ -200,8 +221,8 @@ async function handleFetch(
 
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
-  const isHtml = url.pathname === "/" || url.pathname.endsWith(".html");
-  headers.set("cache-control", isHtml ? "private, no-store" : "private, max-age=3600");
+  const isHtml = headers.get("content-type")?.toLowerCase().startsWith("text/html") || url.pathname === "/" || url.pathname.endsWith(".html");
+  headers.set("cache-control", isHtml ? "private, no-store, no-transform" : "private, max-age=3600");
 
   return new Response(assetResponse.body, {
     status: assetResponse.status,
@@ -218,11 +239,7 @@ export default {
       if (error instanceof HttpError) {
         return withSecurityHeaders(json({ error: error.message, code: error.code }, error.status), request);
       }
-      console.error("request_failed", {
-        method: request.method,
-        path: new URL(request.url).pathname,
-        reason: error instanceof Error ? error.name : "unknown"
-      });
+      console.error("request_failed");
       return withSecurityHeaders(json({ error: "Internal server error" }, 500), request);
     }
   },

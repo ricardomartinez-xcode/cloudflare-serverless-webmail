@@ -1,0 +1,81 @@
+import { HttpError } from "./utils";
+
+export interface Smtp2goMessage {
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  replyTo?: string;
+  subject: string;
+  text: string;
+  attachments: { filename: string; mimeType: string; content: ArrayBuffer }[];
+}
+
+/** Default off. When on, an unconfigured sender is blocked rather than silently routed elsewhere. */
+export function smtp2goEnabled(env: Env, sender: string): boolean {
+  if (env.SMTP2GO_ENABLED !== "true") return false;
+  const domain = sender.split("@").at(-1)?.toLowerCase();
+  const allow = (env.SMTP2GO_SENDER_DOMAINS || "").split(",").map(s => s.trim().toLowerCase());
+  if (!env.SMTP2GO_API_KEY || !domain || !allow.includes(domain)) {
+    throw new HttpError(503, "SMTP2GO is not configured for this sender");
+  }
+  return true;
+}
+
+export function reserveSmtp2go(env: Env, id: string, recipients: number): D1PreparedStatement {
+  return env.WEBMAIL_DB.prepare(
+    `INSERT INTO smtp2go_attempts(message_id, attempted_at, recipient_count)
+     SELECT ?, clock.now_s,
+       CASE WHEN ? BETWEEN 1 AND 100
+         AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
+           WHERE attempted_at >= clock.now_s - 86400), 0) <= 180
+         AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
+           WHERE attempted_at >= clock.now_s - 2678400), 0) <= 900
+       THEN ? ELSE 0 END
+     FROM (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_s) AS clock`
+  ).bind(id, recipients, recipients, recipients, recipients);
+}
+
+function base64(data: ArrayBuffer): string {
+  const bytes = new Uint8Array(data);
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  }
+  return btoa(parts.join(""));
+}
+
+/** Only send an already-authorized local mailbox's newly composed mail. Never retry automatically. */
+export async function sendSmtp2go(env: Env, message: Smtp2goMessage, fetcher: typeof fetch = fetch): Promise<{messageId: string}> {
+  if (!smtp2goEnabled(env, message.from)) throw new Error("smtp2go_disabled");
+  const response = await fetcher("https://api.smtp2go.com/v3/email/send", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "X-Smtp2go-Api-Key": env.SMTP2GO_API_KEY!
+    },
+    body: JSON.stringify({
+      sender: message.from,
+      to: message.to,
+      cc: message.cc,
+      bcc: message.bcc,
+      subject: message.subject,
+      text_body: message.text,
+      ...(message.replyTo ? { custom_headers: [{ header: "Reply-To", value: message.replyTo }] } : {}),
+      ...(message.attachments.length ? { attachments: message.attachments.map(a => ({
+        filename: a.filename, mimetype: a.mimeType, fileblob: base64(a.content)
+      })) } : {})
+    })
+  });
+  if (!response.ok) throw new Error("smtp2go_response_unconfirmed");
+  const body = await response.json<{data?: {succeeded?: number; failed?: number; email_id?: string}}>();
+  const data = body.data;
+  if (!data || data.failed !== 0 || data.succeeded !== message.to.length + message.cc.length + message.bcc.length ||
+      typeof data.email_id !== "string" || !/^[A-Za-z0-9._-]{1,200}$/.test(data.email_id)) {
+    throw new Error("smtp2go_response_unconfirmed");
+  }
+  return {messageId: data.email_id};
+}

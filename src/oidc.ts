@@ -1,4 +1,5 @@
-import { establishOidcSession } from "./auth";
+import { establishOidcSession, createSetupToken, writeAudit, requestIpHash } from "./auth";
+import { provisionSignup, readSignup } from "./tenant-signup";
 import { HttpError } from "./utils";
 
 /**
@@ -78,20 +79,21 @@ function clearCookie(): string {
   return cookie(OIDC_STATE_COOKIE, "", 0);
 }
 
-async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeof config>>): Promise<Response> {
+async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeof config>>, signup: string | null = null): Promise<Response> {
   const state = randomSecret();
   const verifier = randomSecret();
   const nonce = randomSecret();
   const now = new Date();
   const expires = new Date(now.getTime() + STATE_TTL_SECONDS * 1000).toISOString();
   await env.WEBMAIL_DB.prepare(
-    "INSERT INTO oidc_auth_requests (state_hash, verifier, nonce, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(await sha256(state), verifier, nonce, expires, now.toISOString()).run();
+    "INSERT INTO oidc_auth_requests (state_hash, verifier, nonce, expires_at, created_at, signup_address) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(await sha256(state), verifier, nonce, expires, now.toISOString(), signup).run();
   const authorize = new URL(c.issuer + "/protocol/openid-connect/auth");
   authorize.searchParams.set("client_id", c.clientId);
   authorize.searchParams.set("redirect_uri", CALLBACK_URL);
   authorize.searchParams.set("response_type", "code");
   authorize.searchParams.set("scope", "openid email profile");
+  if (signup) authorize.searchParams.set("prompt", "login");
   authorize.searchParams.set("state", state);
   authorize.searchParams.set("nonce", nonce);
   authorize.searchParams.set("code_challenge", await sha256(verifier));
@@ -124,7 +126,7 @@ async function verifyIdToken(idToken: string, c: NonNullable<ReturnType<typeof c
     (typeof claims.nbf === "number" && claims.nbf > seconds + 60)) {
     throw new HttpError(401, "Identity token expired", "oidc_token_expired");
   }
-  if (!claims.email_verified || typeof claims.email !== "string") {
+  if (claims.email_verified !== true || typeof claims.email !== "string") {
     throw new HttpError(403, "Verified email required", "oidc_email_unverified");
   }
   const response = await fetch(c.issuer + "/protocol/openid-connect/certs", { redirect: "error" });
@@ -147,7 +149,6 @@ async function verifyIdToken(idToken: string, c: NonNullable<ReturnType<typeof c
 
 async function resolveUser(env: Env, issuer: string, claims: Claims): Promise<string> {
   const subject = claims.sub!;
-  const email = claims.email!.trim().toLowerCase();
   const existing = await env.WEBMAIL_DB.prepare(
     `SELECT i.user_id, u.status FROM oidc_identities i
      JOIN users u ON u.id = i.user_id
@@ -157,19 +158,8 @@ async function resolveUser(env: Env, issuer: string, claims: Claims): Promise<st
     if (existing.status !== "active") throw new HttpError(403, "Account not active", "oidc_account_disabled");
     return existing.user_id;
   }
-  // Only pre-existing active local users may be linked. No automatic registration or privilege grants.
-  const user = await env.WEBMAIL_DB.prepare(
-    "SELECT id, status FROM users WHERE email = ? COLLATE NOCASE LIMIT 1"
-  ).bind(email).first<{ id: string; status: string }>();
-  if (!user || user.status !== "active") throw new HttpError(403, "Account not provisioned", "oidc_account_not_provisioned");
-  await env.WEBMAIL_DB.prepare(
-    "INSERT OR IGNORE INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)"
-  ).bind(issuer, subject, user.id, new Date().toISOString()).run();
-  const verified = await env.WEBMAIL_DB.prepare(
-    "SELECT user_id FROM oidc_identities WHERE issuer = ? AND subject = ?"
-  ).bind(issuer, subject).first<{ user_id: string }>();
-  if (verified?.user_id !== user.id) throw new HttpError(403, "Identity conflict", "oidc_identity_conflict");
-  return user.id;
+  // Never link an existing account by email alone. Legacy links require a separately authenticated admin/user workflow.
+  throw new HttpError(403, "Account not linked", "oidc_account_not_linked");
 }
 
 async function callback(request: Request, env: Env, c: NonNullable<ReturnType<typeof config>>): Promise<Response> {
@@ -184,8 +174,8 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
   const stateHash = await sha256(state);
   const now = new Date().toISOString();
   const saved = await env.WEBMAIL_DB.prepare(
-    "SELECT verifier, nonce FROM oidc_auth_requests WHERE state_hash=? AND consumed_at IS NULL AND expires_at > ?"
-  ).bind(stateHash, now).first<{ verifier: string; nonce: string }>();
+    "SELECT verifier, nonce, signup_address FROM oidc_auth_requests WHERE state_hash=? AND consumed_at IS NULL AND expires_at > ?"
+  ).bind(stateHash, now).first<{ verifier: string; nonce: string; signup_address: string | null }>();
   if (!saved) throw new HttpError(401, "SSO request expired", "oidc_state_expired");
   const marked = await env.WEBMAIL_DB.prepare(
     "UPDATE oidc_auth_requests SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL AND expires_at > ?"
@@ -210,7 +200,17 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
   const token = await exchange.json<{ id_token?: string; token_type?: string }>();
   if (!token.id_token) throw new HttpError(401, "SSO ID token missing", "oidc_token_missing");
   const claims = await verifyIdToken(token.id_token, c, saved.nonce);
-  const userId = await resolveUser(env, c.issuer, claims);
+  const userId = saved.signup_address
+    ? await provisionSignup(env, c.issuer, claims.sub!, claims.email!, saved.signup_address)
+    : await resolveUser(env, c.issuer, claims);
+  if (saved.signup_address) {
+    // New identities only: offer native credentials using the existing one-time setup flow.
+    await writeAudit(env, userId, "auth.tenant_signup", "user", userId, { domain: saved.signup_address.split("@")[1] }, await requestIpHash(request, env));
+    const setup = await createSetupToken(env, userId);
+    const headers = new Headers({ "Location": "/#/setup?token=" + encodeURIComponent(setup.token), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    headers.append("Set-Cookie", clearCookie());
+    return new Response(null, { status: 303, headers });
+  }
   const session = await establishOidcSession(request, env, userId);
   const headers = new Headers({ "Location": "/", "Cache-Control": "no-store" });
   headers.append("Set-Cookie", session.cookie);
@@ -220,12 +220,14 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
 
 export async function handleOidcRequest(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/auth/oidc/start" && url.pathname !== "/api/auth/oidc/callback") return null;
-  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  if (!["/api/auth/oidc/start","/api/auth/oidc/callback","/api/auth/oidc/signup"].includes(url.pathname)) return null;
+  const signup = url.pathname.endsWith("/signup");
+  if (url.origin !== "https://mail.relnets.com") return new Response("Origin not allowed", { status: 403 });
+  if (request.method !== (signup ? "POST" : "GET")) return new Response("Method not allowed", { status: 405 });
   const c = config(env);
   if (!c) return new Response("SSO is not yet configured", { status: 503 });
   try {
-    return url.pathname.endsWith("/start") ? await begin(request, env, c) : await callback(request, env, c);
+    return signup ? await begin(request, env, c, await readSignup(request, env)) : url.pathname.endsWith("/start") ? await begin(request, env, c) : await callback(request, env, c);
   } catch {
     // Do not disclose identity-provider errors or account existence in browser redirects.
     const headers = new Headers({ "Location": "/?auth_error=sso", "Cache-Control": "no-store" });

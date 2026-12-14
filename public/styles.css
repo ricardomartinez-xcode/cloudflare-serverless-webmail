@@ -1990,3 +1990,125 @@ noscript {
     border-radius: 0;
   }
 }
+
+.reader-risk, .reader-controls {
+  overflow-wrap: anywhere;
+  margin-block: .75rem;
+  line-height: 1.5;
+}
+.reader-controls summary { cursor: pointer; padding-block: .6rem; }
+.reader-controls button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+button.attachment-link {
+  min-width: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.attachment-link:disabled {
+  cursor: default;
+  opacity: 1;
+}
+button.attachment-link .attachment-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
+
+#privacy-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+}
+#privacy-dialog::backdrop { background: rgb(15 23 42 / 48%); }
+#privacy-dialog { padding: clamp(16px, 4vw, 26px); }
+.privacy-heading, #privacy-form footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.privacy-heading h2 { margin: 0; font-size: 1.35rem; line-height: 1.25; }
+#privacy-choices { display: grid; gap: 8px; min-width: 0; margin: 20px 0 14px; border: 0; padding: 0; }
+#privacy-choices legend { padding: 0 0 8px; font-weight: 650; }
+#privacy-choices label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: .9rem;
+}
+#privacy-choices input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+#privacy-choices label:has(:checked) { border-color: var(--accent); background: var(--accent-active); }
+#privacy-choices label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+#privacy-form strong { display: block; color: var(--text); }
+.privacy-info { color: var(--text-secondary); font-size: .875rem; }
+.privacy-info p { margin: 4px 0; }
+#privacy-status { margin: 12px 0; color: var(--danger); }
+#privacy-form footer { flex-wrap: wrap; }
+#privacy-form footer button { min-height: 44px; }
+@media (max-width: 420px) {
+  #privacy-form footer button { width: 100%; }
+}
+.reader-controls details label { display: block; padding: 8px 0; cursor: pointer; }
+.reader-controls details input { accent-color: var(--accent); }
+
+.security-sections {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  margin: 18px 0 10px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.security-sections button {
+  padding: 6px;
+  border-radius: 9px;
+  min-height: 42px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.security-sections button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
+}
+.sessions-heading, #session-list li, #security-activity li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+#account-sessions h3 { margin: 0; font-size: 1rem; }
+#account-sessions button { min-height: 44px; }
+.session-hint, #session-list time, #security-activity time {
+  color: var(--text-secondary);
+  font-size: .85rem;
+}
+.session-hint { margin: 0 0 10px; }
+#session-status:empty { display: none; }
+#session-list, #security-activity { margin: 10px 0; padding: 0; list-style: none; }
+#session-list li {
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#session-list .current-session { background: var(--accent-active); border-color: var(--accent); }
+#session-list time { display: block; }
+#session-list button, #revoke-others { color: var(--danger); }
+#recent-security { margin-top: 22px; }
+#security-activity li { border-bottom: 1px solid var(--border); padding: 10px 0; }

@@ -56,12 +56,12 @@ async function cleanupPendingPurges(env: Env): Promise<number> {
         typeof marker.cutoff !== "string" ||
         Number.isNaN(new Date(marker.cutoff).getTime())
       ) {
-        console.error("purge_marker_invalid", { key: entry.key });
+        console.error("purge_marker_invalid");
         continue;
       }
       if (await completePurge(env, entry.key, marker as PurgeMarker)) completed += 1;
     } catch (error) {
-      console.error("pending_purge_cleanup_failed", { key: entry.key, error });
+      console.error("pending_purge_cleanup_failed");
     }
   }
   return completed;
@@ -102,7 +102,7 @@ export async function cleanupExpiredTrash(env: Env): Promise<void> {
 
       if (await completePurge(env, markerKey, marker)) deleted += 1;
     } catch (error) {
-      console.error("retention_cleanup_failed", { messageId: message.id, error });
+      console.error("retention_cleanup_failed");
     }
   }
 

@@ -19,9 +19,11 @@
     "db:local": "wrangler d1 migrations apply WEBMAIL_DB --local",
     "db:remote": "wrangler d1 migrations apply WEBMAIL_DB --remote",
     "admin:create": "node scripts/create-admin.mjs",
-    "admin:recover": "node scripts/recover-admin.mjs"
+    "admin:recover": "node scripts/recover-admin.mjs",
+    "test:staging": "node scripts/test-staging.mjs"
   },
   "dependencies": {
+    "dompurify": "3.5.1",
     "postal-mime": "^2.4.3"
   },
   "devDependencies": {
@@ -29,6 +31,7 @@
     "@cloudflare/workers-types": "^5.20260716.1",
     "@types/node": "^22.20.1",
     "lucide-static": "^1.24.0",
+    "playwright": "1.59.1",
     "typescript": "^5.8.3",
     "vitest": "^4.1.10",
     "wrangler": "^4.24.3"

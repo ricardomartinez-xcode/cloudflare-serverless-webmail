@@ -1,7 +1,9 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { sendMessage } from "../src/outbound";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { requireMailboxRole, resolveActiveRecipient } from "../src/authorization";
-import { listMessages, bulkUpdateMessages } from "../src/messages";
+import { listMessages, bulkUpdateMessages, getAttachment, getMessage } from "../src/messages";
 import type { MailboxRole, Principal } from "../src/types";
 
 const firstMailbox = "ae3c7a10-2de1-4aac-8a6e-7202130e6101";
@@ -156,5 +158,182 @@ describe("bulk message actions", () => {
       expect((await run("notspam")).status).toBe(200);
       expect((await list("inbox")).messages.filter(m=>ids.includes(m.id))).toHaveLength(2);
     } finally { for (const id of ids) await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(id).run(); }
+  });
+});
+
+describe("message-scoped inline images", () => {
+  const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0));
+
+  async function fixture() {
+    const user = await insertUser("cid-reader");
+    await membership(user, firstMailbox, "readonly");
+    const message = crypto.randomUUID(), id = crypto.randomUUID();
+    const key = "synthetic/" + id;
+    await env.WEBMAIL_DB.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,delivery_status)
+      VALUES(?,?,'test@example.com','inbound','a@example.com','a@example.com','body',?,'received')`)
+      .bind(message, firstMailbox, new Date().toISOString()).run();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO attachments(id,message_id,filename,mime_type,byte_size,object_key,content_id,disposition)
+      VALUES(?,?,'logo.png','image/png',?,?,'<logo@test>','inline')`).bind(id,message,png.length,key).run();
+    await env.MAIL_STORE.put(key, png);
+    return { id, message, key, reader: principal(user) };
+  }
+
+  it("serves a validated image as private binary data and preserves forced download", async () => {
+    const { id, message, reader } = await fixture();
+    const preview = await getAttachment(id, env, reader, message);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("x-raster-type")).toBe("image/png");
+    expect(preview.headers.get("cache-control")).toContain("no-store");
+    expect(preview.headers.get("content-type")).toBe("application/octet-stream");
+    expect(new Uint8Array(await preview.arrayBuffer())).toEqual(png);
+    const download = await getAttachment(id, env, reader);
+    expect(download.headers.get("content-disposition")).toContain("attachment;");
+    expect(download.headers.has("x-raster-type")).toBe(false);
+    await download.arrayBuffer();
+  });
+
+  it("denies another message, a different mailbox and global admins outside the mailbox", async () => {
+    const { id, message, reader } = await fixture();
+    expect((await getAttachment(id, env, reader, crypto.randomUUID())).status).toBe(404);
+    const other = await insertUser("other-reader");
+    await membership(other, secondMailbox, "owner");
+    for (const role of ["user","admin"] as const) {
+      await expect(getAttachment(id, env, principal(other, role), message)).rejects.toMatchObject({status:403});
+      await expect(getAttachment(id, env, principal(other, role))).rejects.toMatchObject({status:403});
+    }
+  });
+
+  it("rejects a disguised download without deleting the stored attachment", async () => {
+    const {id, reader, key} = await fixture();
+    const bytes = new Uint8Array(png.length);
+    bytes.set([77, 90]);
+    await env.MAIL_STORE.put(key, bytes);
+    const result = await getAttachment(id, env, reader);
+    expect(result.status).toBe(415);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    expect(result.headers.has("content-disposition")).toBe(false);
+    expect(await result.json()).toMatchObject({code:"attachment_blocked"});
+    expect((await env.MAIL_STORE.head(key))?.size).toBe(bytes.length);
+  });
+
+  it("blocks active files before creating an outbound message", async () => {
+    const user = await insertUser("send-policy");
+    await membership(user, firstMailbox, "owner");
+    const form = new FormData();
+    const requestId = crypto.randomUUID();
+    form.set("clientRequestId",requestId);
+    form.set("mailboxId",firstMailbox);
+    form.set("to","synthetic@example.test");
+    form.set("text","Synthetic");
+    form.set("attachments",new File(["text"],"document.pdf.exe"));
+    const request = new Request("https://mail.test/api/messages/send",{method:"POST",body:form});
+    const result = await sendMessage(request, env, principal(user), createExecutionContext());
+    expect(result.status).toBe(415);
+    expect(await result.json()).toMatchObject({code:"attachment_blocked"});
+    expect(await env.WEBMAIL_DB.prepare("SELECT id FROM messages WHERE client_request_id=?").bind(requestId).first()).toBeNull();
+  });
+
+  it("rejects mislabeled bytes, size drift, non-inline files and oversized previews", async () => {
+    const { id, message, key, reader } = await fixture();
+    const preview = () => getAttachment(id, env, reader, message);
+    await env.MAIL_STORE.put(key, new Uint8Array(png.length));
+    expect((await preview()).status).toBe(415);
+    await env.MAIL_STORE.put(key, png.slice(0, 10));
+    expect((await preview()).status).toBe(415);
+    await env.MAIL_STORE.put(key, png);
+    await env.WEBMAIL_DB.prepare("UPDATE attachments SET disposition='attachment' WHERE id=?").bind(id).run();
+    expect((await preview()).status).toBe(415);
+    await env.WEBMAIL_DB.prepare("UPDATE attachments SET disposition='inline', byte_size=524289 WHERE id=?").bind(id).run();
+    expect((await preview()).status).toBe(415);
+  });
+});
+
+describe("opt-in internal mail", () => {
+  const localEnv = new Proxy(env, {get(target,prop,receiver) {
+    if (prop === "INTERNAL_MAIL_ENABLED") return "true";
+    if (prop === "SMTP2GO_ENABLED") return "true";
+    if (prop === "SMTP2GO_API_KEY" || prop === "SEND_EMAIL") throw new Error("External transport accessed");
+    if (prop === "MAIL_DOMAINS") return "relnets.com,relead.com.mx";
+    return Reflect.get(target,prop,receiver);
+  }}) as Env;
+  const target = "internal-fixture@relnets.com";
+  const alias = "internal-alias@relnets.com";
+  const source = "recalc@relead.com.mx";
+
+  async function fixture() {
+    const sender = await insertUser("internal-sender"), reader = await insertUser("internal-reader");
+    await membership(sender,firstMailbox,"owner");
+    await membership(reader,secondMailbox,"owner");
+    const original = await env.WEBMAIL_DB.prepare("SELECT address,plus_addressing FROM mailboxes WHERE id=?")
+      .bind(secondMailbox).first<{address:string;plus_addressing:number}>();
+    await env.WEBMAIL_DB.prepare("UPDATE mailboxes SET address=?,plus_addressing=1 WHERE id=?").bind(target,secondMailbox).run();
+    await env.WEBMAIL_DB.prepare("INSERT INTO mailbox_aliases(address,mailbox_id,created_at) VALUES(?,?,?)")
+      .bind(alias,secondMailbox,new Date().toISOString()).run();
+    const requestId = crypto.randomUUID();
+    async function send(to=target,cc="",bcc=source,withFile=true) {
+      const form = new FormData();
+      form.set("clientRequestId",requestId);
+      form.set("mailboxId",firstMailbox);
+      form.set("from",source);
+      form.set("to",to);
+      form.set("cc",cc);
+      form.set("bcc",bcc);
+      form.set("subject","Synthetic internal fixture");
+      form.set("text","Synthetic body");
+      if(withFile) form.set("attachments",new File(["hello"],"hello.txt",{type:"text/plain"}));
+      const ctx=createExecutionContext();
+      try {
+        return await sendMessage(new Request("https://mail.test/api/messages/send",{method:"POST",body:form}),localEnv,principal(sender),ctx);
+      } finally { await waitOnExecutionContext(ctx); }
+    }
+    async function cleanup() {
+      const rows = await env.WEBMAIL_DB.prepare("SELECT id,body_key FROM messages WHERE subject='Synthetic internal fixture'").all<{id:string;body_key:string}>();
+      for(const row of rows.results) {
+        const files=await env.WEBMAIL_DB.prepare("SELECT object_key FROM attachments WHERE message_id=?").bind(row.id).all<{object_key:string}>();
+        for(const file of files.results) await env.MAIL_STORE.delete(file.object_key);
+        await env.MAIL_STORE.delete(row.body_key);
+        await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(row.id).run();
+      }
+      await env.WEBMAIL_DB.prepare("DELETE FROM mailbox_aliases WHERE address=?").bind(alias).run();
+      if(original) await env.WEBMAIL_DB.prepare("UPDATE mailboxes SET address=?,plus_addressing=?,status='active' WHERE id=?")
+        .bind(original.address,original.plus_addressing,secondMailbox).run();
+    }
+    return {sender,reader,send,requestId,cleanup};
+  }
+
+  it("delivers across hosted domains without SMTP; deduplicates aliases, hides Bcc and isolates copies",async()=>{
+    const f=await fixture();
+    try {
+      const response=await f.send(target,alias);
+      expect(response.status).toBe(201);
+      const sent=await response.json<{id:string;messageId:string;transport:string}>();
+      expect(sent.transport).toBe("internal");
+      expect((await f.send(target,alias)).status).toBe(200);
+      const rows=await env.WEBMAIL_DB.prepare("SELECT id,mailbox_id,direction,bcc_json,body_key FROM messages WHERE message_id=?")
+        .bind(sent.messageId).all<{id:string;mailbox_id:string;direction:string;bcc_json:string;body_key:string}>();
+      expect(rows.results).toHaveLength(3);
+      expect(new Set(rows.results.map(x=>x.body_key)).size).toBe(3);
+      const recipient=rows.results.find(x=>x.mailbox_id===secondMailbox)!;
+      expect(recipient.bcc_json).toBe("[]");
+      const body=await getMessage(recipient.id,env,principal(f.reader));
+      expect(await body.json()).toMatchObject({text:"Synthetic body",attachments:[{filename:"hello.txt"}]});
+      await expect(getMessage(recipient.id,env,principal(f.sender))).rejects.toMatchObject({status:403});
+      const quota=await env.WEBMAIL_DB.prepare("SELECT message_id FROM smtp2go_attempts WHERE message_id=?").bind(sent.id).first();
+      expect(quota).toBeNull();
+      const original=rows.results.find(x=>x.id===sent.id)!;
+      await env.MAIL_STORE.delete(original.body_key);
+      expect(await env.MAIL_STORE.head(recipient.body_key)).not.toBeNull();
+    } finally {await f.cleanup();}
+  });
+
+  it("rejects unknown or disabled internal targets and mixed destinations without external fallback",async()=>{
+    const f=await fixture();
+    try {
+      await expect(f.send("unknown-fixture@relnets.com","","",false)).rejects.toMatchObject({code:"internal_recipient_unavailable"});
+      await expect(f.send(target,"external@example.test","",false)).rejects.toMatchObject({code:"mixed_delivery_not_supported"});
+      await env.WEBMAIL_DB.prepare("UPDATE mailboxes SET status='disabled' WHERE id=?").bind(secondMailbox).run();
+      await expect(f.send(target,"","",false)).rejects.toMatchObject({code:"internal_recipient_unavailable"});
+      expect(await env.WEBMAIL_DB.prepare("SELECT id FROM messages WHERE client_request_id=?").bind(f.requestId).first()).toBeNull();
+    } finally {await f.cleanup();}
   });
 });

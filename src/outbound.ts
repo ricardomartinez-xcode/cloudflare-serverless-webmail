@@ -1,8 +1,12 @@
+import { planInternalMail, prepareInternalCopies } from "./internal-mail";
+import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go } from "./smtp2go";
+import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
 import type { Principal } from "./types";
 import { MAX_RECIPIENTS } from "./types";
 import { requireMailboxRole } from "./authorization";
 import { writeAudit } from "./auth";
+import { limitSignupSend } from "./tenant-signup";
 import {
   HttpError,
   isUuid,
@@ -79,13 +83,13 @@ export async function reconcileAcceptedOutbox(env: Env): Promise<void> {
         typeof marker.createdAt !== "string" ||
         (marker.status === "accepted" && typeof marker.messageId !== "string")
       ) {
-        console.error("outbox_marker_invalid", { key: entry.key });
+        console.error("outbox_marker_invalid");
         continue;
       }
       await finalizeOutboxMarker(env, entry.key, marker as OutboxMarker);
       reconciled += 1;
     } catch (error) {
-      console.error("outbox_reconciliation_failed", { key: entry.key, error });
+      console.error("outbox_reconciliation_failed");
     }
   }
   console.info("outbox_reconciliation_completed", { reconciled });
@@ -101,7 +105,7 @@ async function cleanupObjects(env: Env, keys: string[]): Promise<void> {
     try {
       await env.MAIL_STORE.delete(key);
     } catch (error) {
-      console.error("outbound_r2_cleanup_failed", { key, error });
+      console.error("outbound_r2_cleanup_failed");
     }
   }
 }
@@ -197,6 +201,9 @@ export async function sendMessage(
     return json({ error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` }, 400);
   }
 
+  const internalTargets = await planInternalMail(env, [...to,...cc,...bcc]);
+  const useSmtp2go = !internalTargets && smtp2goEnabled(env, from);
+  await limitSignupSend(env, principal.user.id, totalRecipients);
   const replyToCandidate = normalizeAddress(formString(form, "replyTo"));
   if (replyToCandidate && !isValidAddress(replyToCandidate)) {
     return json({ error: "Reply-To is invalid" }, 400);
@@ -254,17 +261,22 @@ export async function sendMessage(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const datePath = now.slice(0, 10);
+  const internalMessageId = `<${id}@${from.split("@").at(-1)}>`;
   const bodyKey = `bodies/outbound/${datePath}/${id}.json`;
   const storedBody: StoredBody = { text: rawText, hasHtml: false, truncated: false };
   const preparedAttachments: PreparedAttachment[] = [];
   for (const file of files) {
     const attachmentId = crypto.randomUUID();
     const filename = safeFilename(file.name || "attachment.bin");
+    const mimeType = safeMimeType(file.type || "application/octet-stream");
+    const content = await file.arrayBuffer();
+    const reason = contentBlock(filename, mimeType, new Uint8Array(content));
+    if (reason) return blockedAttachment(reason);
     preparedAttachments.push({
       id: attachmentId,
       filename,
-      mimeType: safeMimeType(file.type || "application/octet-stream"),
-      content: await file.arrayBuffer(),
+      mimeType,
+      content,
       objectKey: `attachments/${id}/${attachmentId}-${filename}`
     });
   }
@@ -324,15 +336,29 @@ export async function sendMessage(
         )
       );
     }
+    if (internalTargets) {
+      statements.push(...await prepareInternalCopies(env,internalTargets,{
+        from,to,cc,replyTo:replyToCandidate || null,subject,body:storedBody,attachments:preparedAttachments,
+        now,rawSize:estimatedMimeBytes,messageId:internalMessageId
+      },objectKeys));
+      statements.push(env.WEBMAIL_DB.prepare(
+        "UPDATE messages SET delivery_status='accepted',message_id=? WHERE id=?"
+      ).bind(internalMessageId,id));
+    }
+    if (useSmtp2go) statements.push(reserveSmtp2go(env, id, totalRecipients));
     await env.WEBMAIL_DB.batch(statements);
   } catch (error) {
-    await cleanupObjects(env, objectKeys);
+    // Confirm absence before cleanup: an ambiguous database response may have committed.
     const raced = await env.WEBMAIL_DB.prepare(
       `SELECT id, delivery_status, message_id FROM messages
        WHERE mailbox_id = ? AND direction = 'outbound' AND client_request_id = ?`
     ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
+    if (!raced || raced.id !== id) await cleanupObjects(env, objectKeys);
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
+    if (reason.includes("smtp2go_quota_guard")) {
+      return json({ error: "SMTP2GO free-plan sending budget reached.", code: "smtp2go_quota" }, 429);
+    }
     if (reason.includes("outbound_minute_limit")) {
       return json({ error: "Send rate limit reached. Try again shortly." }, 429);
     }
@@ -351,9 +377,15 @@ export async function sendMessage(
     recipientCount: totalRecipients,
     attachmentCount: preparedAttachments.length
   }, principal.ipHash).catch((error) => {
-    console.error("outbound_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+    console.error("outbound_audit_failed");
   }));
 
+  if (internalTargets) {
+    ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_accepted", "message", id, {
+      mailboxId: authorizedMailbox.id, recipientCount: totalRecipients, transport:"internal"
+    },principal.ipHash).catch(() => console.error("internal_audit_failed")));
+    return json({ok:true,accepted:true,id,messageId:internalMessageId,deliveryStatus:"accepted",transport:"internal"},201);
+  }
   const markerKey = `outbox/attempts/${id}.json`;
   const sendingMarker: OutboxMarker = { id, status: "sending", createdAt: now };
   try {
@@ -361,7 +393,7 @@ export async function sendMessage(
       httpMetadata: { contentType: "application/json; charset=utf-8" }
     });
   } catch (error) {
-    console.error("outbox_attempt_marker_failed", { messageId: id, error });
+    console.error("outbox_attempt_marker_failed");
     await env.WEBMAIL_DB.prepare(
       "UPDATE messages SET delivery_status = 'failed', delivery_error = 'outbox_unavailable' WHERE id = ?"
     ).bind(id).run();
@@ -372,7 +404,7 @@ export async function sendMessage(
     }, 503);
   }
 
-  let result: EmailSendResult;
+  let result: { messageId: string };
   try {
     const builder: EmailMessageBuilder = {
       from,
@@ -393,12 +425,12 @@ export async function sendMessage(
           }
         : {})
     };
-    result = await env.SEND_EMAIL.send(builder);
+    result = useSmtp2go
+      ? await sendSmtp2go(env, {from, to, cc, bcc, replyTo: replyToCandidate || undefined,
+          subject, text: rawText, attachments: preparedAttachments})
+      : await env.SEND_EMAIL.send(builder);
   } catch (error) {
-    console.error("email_service_send_failed", {
-      messageId: id,
-      reason: error instanceof Error ? error.name : "unknown"
-    });
+    console.error("email_service_send_failed");
     const marker: OutboxMarker = {
       id,
       status: "unknown",
@@ -410,7 +442,7 @@ export async function sendMessage(
         httpMetadata: { contentType: "application/json; charset=utf-8" }
       });
     } catch (markerError) {
-      console.error("outbox_unknown_marker_failed", { messageId: id, error: markerError });
+      console.error("outbox_unknown_marker_failed");
     }
     try {
       await env.WEBMAIL_DB.prepare(
@@ -418,17 +450,14 @@ export async function sendMessage(
       ).bind(id).run();
       ctx.waitUntil(
         env.MAIL_STORE.delete(markerKey).catch((cleanupError) => {
-          console.error("outbox_unknown_marker_cleanup_failed", { messageId: id, error: cleanupError });
+          console.error("outbox_unknown_marker_cleanup_failed");
         })
       );
     } catch (statusError) {
-      console.error("outbound_unknown_status_failed", { messageId: id, error: statusError });
+      console.error("outbound_unknown_status_failed");
       ctx.waitUntil(
         finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
-          console.error("outbox_unknown_reconciliation_failed", {
-            messageId: id,
-            error: reconciliationError
-          });
+          console.error("outbox_unknown_reconciliation_failed");
         })
       );
     }
@@ -450,7 +479,7 @@ export async function sendMessage(
       httpMetadata: { contentType: "application/json; charset=utf-8" }
     });
   } catch (error) {
-    console.error("outbox_marker_write_failed", { messageId: id, error });
+    console.error("outbox_marker_write_failed");
   }
 
   try {
@@ -459,17 +488,14 @@ export async function sendMessage(
     ).bind(result.messageId, id).run();
     ctx.waitUntil(
       env.MAIL_STORE.delete(markerKey).catch((error) => {
-        console.error("accepted outbox marker cleanup failed", { id, error });
+        console.error("accepted outbox marker cleanup failed");
       })
     );
   } catch (error) {
-    console.error("outbound_status_reconciliation_needed", { messageId: id, error });
+    console.error("outbound_status_reconciliation_needed");
     ctx.waitUntil(
       finalizeOutboxMarker(env, markerKey, marker).catch((reconciliationError) => {
-        console.error("outbox_reconciliation_retry_failed", {
-          messageId: id,
-          error: reconciliationError
-        });
+        console.error("outbox_reconciliation_retry_failed");
       })
     );
     return json({
@@ -482,8 +508,6 @@ export async function sendMessage(
   }
 
   console.info("outbound_accepted", {
-    messageId: id,
-    mailbox,
     recipients: totalRecipients,
     attachments: preparedAttachments.length
   });
@@ -493,7 +517,7 @@ export async function sendMessage(
     recipientCount: totalRecipients,
     providerMessageId: result.messageId
   }, principal.ipHash).catch((error) => {
-    console.error("outbound_accept_audit_failed", { messageId: id, reason: error instanceof Error ? error.name : "unknown" });
+    console.error("outbound_accept_audit_failed");
   }));
   return json({
     ok: true,

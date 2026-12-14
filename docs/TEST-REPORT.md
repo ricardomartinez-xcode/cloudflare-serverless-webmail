@@ -1,0 +1,97 @@
+# Evidencia del 13 de diciembre de 2026
+
+| Control | Entorno y resultado | Alcance |
+| --- | --- | --- |
+| npm test | 38/38 antes y después en 7 archivos | Incluye membresía, administrador sin acceso implícito, readonly, operaciones masivas y autenticación. No prueba la configuración real de cada buzón. |
+| npm run typecheck, check:ui y check:secrets | Correctos en local | El control de UI también compara el JS distribuido con DOMPurify instalado. El escáner local solo cubre patrones definidos. |
+| node scripts/test-reader.mjs | Chromium local, 390 y 1280 px, correcto | CSP tomada de src/index.ts. Boletín sintético con tabla, formulario, script, manejador, iframe, CSS remoto, imágenes ocultas, píxel, destino discordante y firma en URL. Sin tráfico externo real. |
+| Consentimiento | Cero peticiones observadas antes de aceptar, una imagen simulada después | Playwright interceptó y abortó la solicitud. Se verificó cancelar y aceptar un enlace con apertura simulada. No mide decodificación ni redirecciones. |
+| npm run db:local | Seis migraciones aplicadas localmente | Ningún cambio de esquema remoto. |
+| npm run deploy:dry-run | Worker de 239.46 KiB, gzip 54.42 KiB | No mide latencia, activos del navegador ni disponibilidad. |
+| npm audit | Inicial 10 altas, 3 moderadas. Última consulta 7 altas en desarrollo. npm audit --omit=dev sin avisos | Revisar pool de Workers, Miniflare, Sharp, Undici, Wrangler, ws y Zod. No forzar downgrade del pool. |
+| CI | [Primer intento](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49161396403) falló al instalar navegador en Ubuntu 26.04 | Fijado runner 24.04 en cc8d664. |
+
+Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas específicas, CID, MIME extremo, rendimiento, entregabilidad y restauración. Sin mensajes enviados ni ataques a infraestructura externa.
+
+[CI de cc8d664](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49161479182) completó todos los pasos en 1 min 10 s, incluido Chromium.
+
+## Segunda entrega del PR 24
+
+| Prueba | Resultado local | Límite |
+|---|---|---|
+| npm test | 42/42 en siete archivos | Cuatro pruebas adicionales. El Worker recibió un MIME sintético dos veces, almacenó un mensaje y entregó el PNG a una sesión de solo lectura. Tras revocar membresía devolvió 403. |
+| Autorización y formatos | Anónimo 401, otro mensaje 404, usuario o administrador externo 403, contenido incoherente, tamaño incorrecto o disposición no válida 415 | Validación de firma y MIME para vista CID. PNG ejercitado de extremo a extremo en el Worker. |
+| Chromium en 390 y 1280 px | Dos imágenes decodificadas con un solo GET simulado. Sin tráfico externo. Se excluyeron CID ausentes, ambiguos, mal codificados y sobredimensionados | Red interceptada. La prueba de navegador es independiente del ensayo MIME. |
+| npm run test:staging | Migraciones en dos estados nuevos. Copia dañada rechazada. Dos filas y tres objetos verificados, incluidas referencias y metadatos. Sesión anónima denegada en tres rutas. Login visible y scripts cargados en ambas anchuras | Solo simulación local de un mensaje. Sin validación del respaldo de producción. |
+| typecheck, check:ui, check:secrets, deploy:dry-run | Correctos. Worker 241.68 KiB, gzip 55.07 KiB | Incremento de 0.65 KiB gzip frente a la primera entrega. No mide consumo en producción. |
+
+## Tercera entrega · adjuntos
+
+- La combinación local inicial de 46670b4 con 7731eb3, sin fusionar ramas, pasó 48 pruebas, TypeScript, Chromium a 390 y 1280 px, staging, recuperación sintética y dry-run. OIDC usó respuestas simuladas.
+- 6cf09d2 por separado pasó 48 pruebas, incluidas seis nuevas de metadatos, firmas, contenedores, continuidad del flujo binario, rechazo sin borrar R2 y bloqueo anterior a la creación del envío. También pasaron typecheck, check:ui, check:secrets y dry-run (246.30 KiB, gzip 56.72 KiB).
+- Chromium local verificó tarjeta bloqueada, negativa del servidor, cancelación por extensión y descarga íntegra con un servicio simulado. Al ampliar el caso de contenedor sin extensión hubo un timeout local en la navegación inicial. Consultar la ejecución de CI del último SHA para el resultado completo. El navegador no envió correo.
+
+### Validación posterior al cambio de adjuntos
+
+[CI de b64e939](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49167147523) aprobó los pasos completos, incluido el reconocimiento de un comprimido sin extensión en staging. La copia combinada del código 6cf09d2 con 7731eb3 del PR 25 agotó el tiempo de arranque de cuatro procesos locales en paralelo. Al repetir con npm test -- --maxWorkers=1 pasaron 54/54 pruebas de nueve archivos. También pasaron TypeScript, check:ui, test-reader.mjs y test:staging a 390 y 1280 px, recuperación sintética y deploy:dry-run de la combinación (263.20 KiB, gzip 61.09 KiB).
+
+Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731eb3 y exportarlo con git archive en un directorio nuevo, sin credenciales. Usar las dependencias del lockfile y las pruebas de DEPLOYMENT.md en modo local. No se probaron el proveedor OIDC real ni el envío a terceros. La compatibilidad verificada solo cubre estos commits.
+
+## Cuarta entrega · perfiles de privacidad
+
+| Control | Resultado | Alcance |
+| --- | --- | --- |
+| Rama ef3dc7b | 51/51 en ocho archivos con npm test -- --maxWorkers=1 | Credenciales sintéticas, dos cuentas incluyendo administrador, persistencia, CSRF y origen, límites, restaurar, rechazo de revisión obsoleta y campos extra. |
+| UI 390 y 1280 px | Correcta | En staging local se usa el HTML y CSS de la aplicación con respuestas de cuenta simuladas. Apertura y cierre con Escape, elección, guardado, restauración, fallo temporal con texto primero y conflicto 409. |
+| Privacidad del lector | Correcta | Dominio omitido excluido del documento y de la CSP, un solo destino permitido tras aceptación, enlace original conservado, opción sin parámetros restringida y sandbox intacto en los tres perfiles. Red interceptada. |
+| Staging y recuperación | Correctos | D1 y R2 simulados. El bloqueo de service workers inyectado por Playwright provocaba errores en el iframe. Se verificó la ausencia de registros en el contexto limpio sin cambiar los permisos del iframe. Se corrigió la codificación UTF-8 de la página sintética. |
+| TypeScript, check:ui, check:secrets y dry-run | Correctos | Worker 248.84 KiB y gzip 57.45 KiB. Incremento de 0.73 KiB gzip desde la entrega anterior. |
+| Combinación aislada ef3dc7b y 7731eb3 | 57/57 en nueve archivos, TypeScript, lector, staging y dry-run correctos | Bundle 265.74 KiB, gzip 61.82 KiB. Sin merge ni OIDC real. |
+| Orden SQL | Correcto | SQLite local en memoria con 0001 a 0006 más 0007 y 0008 en ambos órdenes. integrity_check correcto y foreign_key_check sin errores. No valida una migración remota. |
+
+## Sesiones y actividad · 14 diciembre 2026
+
+| Verificación | Resultado | Evidencia y límites |
+| --- | --- | --- |
+| Rama 18fcc18 | 55/55 en ocho archivos con un proceso, incluidas 14 de autenticación | Aislamiento por titular, vigencia, exclusión del acceso actual, CSRF, auditoría y minimización de datos con cuentas sintéticas. |
+| Lector y staging locales | Pasaron a 390 y 1280 px | Recuperación sintética D1/R2. Panel con API simulada, cancelar y confirmar cierre y actualizar. Primer intento agotó el tiempo al cerrar el diálogo. Se añadió espera explícita del cierre y se repitió la prueba. |
+| TypeScript, check:ui, check:secrets y dry-run | Pasaron | 252.49 KiB, gzip 59.73 KiB (+2.28 KiB). Sin medición de latencia real. |
+| Árbol temporal de 18fcc18 con 7731eb3 | 61/61 en nueve archivos, TypeScript, check:ui, lector, staging y dry-run correctos | 269.45 KiB, gzip 64.11 KiB. Sin fusionar ramas ni autenticar contra el proveedor real. |
+| Disponibilidad pública | Sin respuesta HTTP desde Astraea y Hermes | node scripts/check-public-health.mjs también falló localmente en ambas rutas. En CI se emite una advertencia independiente si falla. Una portada HTML y un JSON de salud válidos no verifican buzones ni entrega. |
+
+El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49206374737) detectó TypeError después de la vista de 390 px. La prueba de adjuntos retiraba el DOM de la aplicación cuando aún podía ejecutarse el manejador de cierre que consulta recent-security. La traza original solo registraba el tipo de error. Se conserva el DOM, se espera el evento close y se registra la posición del error sin su contenido. Dos repeticiones locales consecutivas correctas en ambos tamaños. La sonda HTTPS pasó seis escenarios simulados en una ejecución manual con fetch sustituido, incluidos redirección, servicio distinto, JSON inválido, tipo de portada incorrecto y fallo de red.
+
+## Enlaces y respuestas · e1fbd4c
+
+| Prueba local | Resultado | Alcance |
+| --- | --- | --- |
+| Chromium 390 y 1280 px, test-reader | Pasó | HTML con caracteres invisibles y dominio engañoso, repetición de acortadores, IP, IDN, dominio coincidente, texto de script descartado y cambio de dirección dentro del dominio. Confirmación sin consulta firmada, URL conservada, red interceptada. |
+| Staging 390 y 1280 px | Pasó | Recuperación sintética, aceptación y cancelación de Reply-To, destinatario correcto, bloqueo de destinatarios ambiguos y botón oculto en solo lectura. Datos de cuenta y mensajes simulados, sin envío. |
+| Vitest, TypeScript, check:ui y check:secrets | Pasaron | 55/55 en ocho archivos con un proceso. Sin prueba real de entregabilidad ni medición de precisión. |
+| Dry-run | Pasó | Worker 252.49 KiB y gzip 59.73 KiB, sin variación. Los cambios del navegador son assets separados. Sin medición de latencia. |
+| Árbol temporal e5a462d con e1fbd4c y 803d907 | Pasó | TypeScript, lector y staging a ambos tamaños, 61/61 en nueve archivos. Sin merge ni autenticación federada real. |
+
+## Reconciliación de producción · 14 diciembre 2026
+
+| Comprobación | Resultado | Evidencia y límites |
+| --- | --- | --- |
+| Compilación de bb8ffa5 | Coincide | git archive, npm ci sin scripts, Node 24.15.0 y Wrangler 4.111.0 en directorio aislado. Dry-run de 246324 bytes, gzip 54.61 KiB. SHA-256 065cfd85d8364dd33b5b0e6608c523b1323a8ff4039b961c50ed94e93d77664f para el módulo local y remoto. |
+| Versión 5d2341f9 | Estable | Última versión y activa al 100% con el mismo despliegue antes y después. Coinciden runtime, bindings revisados, variables, presencia de secretos requeridos, tareas y observabilidad declarada. No se validó el valor de ningún secreto. |
+| Archivos de bb8ffa5 | 27/28 idénticos | La primera comprobación con cliente genérico no validó archivos, con 403 observado para app.js. Con identificación explícita del verificador, solo difiere index.html. La portada pasa de 25179 a 25546 bytes. Una etiqueta adicional de static.cloudflareinsights.com y su salto de línea explican los 367 bytes. La respuesta conserva script-src limitado al propio origen y challenges.cloudflare.com. No se comprobó ejecución de analítica. |
+| Pruebas sin red | 6/6 | python3 -B scripts/test_verify_release.py. Módulo alterado o extra, versión equivocada o dividida, desvíos de configuración, archivos transformados, fallo de lectura y redirecciones. check:secrets correcto. |
+| Recuperación | Parcial | D1 devolvió un marcador en la consulta de solo lectura. Sin restauración real ni verificación de R2. |
+
+## Recuperación y aislamiento tras el reinicio · 60f2531
+
+| Prueba | Resultado local | Evidencia y límites |
+| --- | --- | --- |
+| Configuración local y migraciones | Pasó | Dos estados de Wrangler independientes con remote desactivado. Solo cuentas sintéticas en mailbox.test. |
+| Integridad de la copia | Pasó | Se rechazaron la ausencia de mapeo de buzón, un objeto omitido, corrupción binaria, cambio de buzón, asunto o MIME y sustitución de bytes con hash de objeto recalculado. La huella del conjunto se conserva en memoria. |
+| Fallos parciales | Pasó | Con almacén en memoria se interrumpió la segunda escritura y se corrompieron bytes durante otra copia. Ambas dejaron cero mensajes y adjuntos en D1. Se rechazó reintentar sobre objetos parciales o mensajes ya restaurados. |
+| D1 y R2 simulados | Pasó | Dos filas, tres objetos releídos, foreign_key_check sin errores, quick_check correcto. El primer intento con integrity_check recibió SQLITE_AUTH. Se cambió a [quick_check admitido por D1](https://developers.cloudflare.com/d1/sql-api/sql-statements/#pragma-quick_check). |
+| API del Worker local | Pasó | Dos inicios de sesión nativos en el estado restaurado, sin simular HTTP. Bandeja, búsqueda, cuerpo, descarga e imagen CID disponibles para el titular y 403 para el segundo usuario. Su bandeja propia permaneció vacía. Verificación no-store y comparación SHA-256 de ambas descargas. |
+| Chromium a 390 y 1280 px | Pasó | El ensayo posterior de interfaz conserva sus propias respuestas simuladas. No envía correo. |
+
+No se ensayó la recuperación de cuentas, credenciales, correo histórico ni adjuntos reales. Una copia de este tamaño no mide el RTO de producción.
+
+El árbol temporal f31b664 con 60f2531 y a49f6cf pasó el mismo ensayo de staging y 61/61 pruebas de Vitest en nueve archivos. Sin fusionar ramas ni usar el proveedor real de identidad.

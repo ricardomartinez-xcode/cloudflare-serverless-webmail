@@ -1,3 +1,5 @@
+import { blockedAttachment, checkedDownload, metadataBlock } from "./attachment-policy";
+import { inlineImage } from "./inline-images";
 import type { AttachmentRow, MessageListRow, MessageRow, StoredBody } from "./types";
 import type { Principal } from "./types";
 import { requireMailboxRole } from "./authorization";
@@ -161,7 +163,7 @@ export async function getMessage(
     try {
       body = JSON.parse(await bodyObject.text()) as StoredBody;
     } catch {
-      console.error("message_body_invalid", { messageId: id });
+      console.error("message_body_invalid");
     }
   }
 
@@ -183,6 +185,7 @@ export async function getMessage(
       mimeType: attachment.mime_type,
       byteSize: attachment.byte_size,
       contentId: attachment.content_id,
+      blockedReason: metadataBlock(attachment.filename, attachment.mime_type),
       disposition: attachment.disposition
     }))
   });
@@ -288,7 +291,8 @@ export async function deleteMessage(
 export async function getAttachment(
   id: string,
   env: Env,
-  principal: Principal
+  principal: Principal,
+  inlineMessageId?: string
 ): Promise<Response> {
   const attachment = await env.WEBMAIL_DB.prepare(
     `SELECT a.*, m.mailbox_id, m.mailbox
@@ -297,7 +301,9 @@ export async function getAttachment(
      WHERE a.id = ?`
   ).bind(id).first<AttachmentRow & { mailbox_id: string | null; mailbox: string }>();
 
-  if (!attachment || !attachment.mailbox_id) return json({ error: "Not found" }, 404);
+  if (!attachment?.mailbox_id || (inlineMessageId !== undefined && attachment.message_id !== inlineMessageId)) {
+    return json({ error: "Not found" }, 404);
+  }
   await requireMailboxRole(
     env,
     principal,
@@ -305,9 +311,20 @@ export async function getAttachment(
     ["owner", "member", "readonly"]
   );
 
+  const reason = metadataBlock(attachment.filename, attachment.mime_type);
+  if (reason) return blockedAttachment(reason);
+  if (attachment.byte_size < 0 || attachment.byte_size > 20 * 1024 * 1024) {
+    return blockedAttachment("El archivo excede el límite de descarga.");
+  }
+  if (inlineMessageId !== undefined) return inlineImage(attachment, env.MAIL_STORE);
+
   const object = await env.MAIL_STORE.get(attachment.object_key);
   if (!object) return json({ error: "Attachment object not found" }, 404);
 
+  if (object.size !== attachment.byte_size) {
+    await object.body.cancel();
+    return blockedAttachment("El tamaño guardado no coincide con el archivo.");
+  }
   const filename = safeFilename(attachment.filename);
   const asciiFilename = filename.replace(/[^\x20-\x7e]/g, "_");
   const encodedFilename = encodeURIComponent(filename).replace(
@@ -324,5 +341,5 @@ export async function getAttachment(
   headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("x-content-type-options", "nosniff");
 
-  return new Response(object.body, { headers });
+  return checkedDownload(object, filename, attachment.mime_type, headers);
 }

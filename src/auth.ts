@@ -68,7 +68,7 @@ function sessionTtl(env: Env): number {
   return Math.max(900, Math.min(2_592_000, positiveInteger(env.AUTH_SESSION_TTL_SECONDS, 604_800)));
 }
 
-function idleTtl(env: Env): number {
+export function idleTtl(env: Env): number {
   return Math.max(300, Math.min(sessionTtl(env), positiveInteger(env.AUTH_IDLE_TTL_SECONDS, 86_400)));
 }
 
@@ -587,7 +587,7 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
     return jsonWithCookie({ ok: true, csrfToken: session.csrfToken }, 200,
       buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)));
   } catch (error) {
-    console.error("setup_session_creation_failed", error);
+    console.error("setup_session_creation_failed");
     return json({
       ok: true,
       sessionCreated: false,
@@ -831,6 +831,7 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
   await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare("DELETE FROM login_attempts WHERE created_at < ?").bind(thirtyDaysAgo),
     env.WEBMAIL_DB.prepare("DELETE FROM oidc_auth_requests WHERE expires_at < ?").bind(nowValue),
+    env.WEBMAIL_DB.prepare("DELETE FROM signup_rate_buckets WHERE expires_at < ?").bind(nowValue),
     env.WEBMAIL_DB.prepare(
       `DELETE FROM sessions
        WHERE (expires_at < ? OR revoked_at IS NOT NULL)

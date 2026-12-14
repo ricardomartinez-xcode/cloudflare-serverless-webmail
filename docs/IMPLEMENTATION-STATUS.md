@@ -1,0 +1,69 @@
+# RelNets Mail · 13 diciembre 2026
+
+## Fase 0 parcial
+GitHub main bb8ffa5, 12 ramas incluyendo main, cero PR abiertos y tres últimas ejecuciones CI correctas al consultar. Astraea sin procesos de despliegue detectados en la muestra, Hermes fuera de alcance. Esto no garantiza exclusión mutua. Producción 100% 5d2341f9-e26b-4cbd-baae-b24b283ad437 desde 06:19:44 UTC, posterior a 94f84e74. Sin etiqueta ni mensaje. HTTPS 200, HSTS, CSP y SHA256 del app.js público idéntico al local (86a5822fa45d45901ba795e14d1e3d229df1815786e637cfe3798e11de06e40b). Falta atribuir el bundle y configuración completos.
+
+Monolito webmail-relnets con assets, fetch, email y scheduled. D1 serverless-webmail ENAM 16 tablas 1.28 MB, seis migraciones locales y ninguna pendiente remota. R2 serverless-webmail-messages WNAM Standard 1028 objetos 30.6 MB. PostalMime, cuerpo 2 MiB, mensaje 25 MiB, hasta 32 adjuntos entrantes y 10 salientes según configuración. SEND_EMAIL sin restricción de destino en binding. Reconciliación y retención programadas. No se inspeccionaron mensajes privados.
+
+MX Cloudflare y SPF en ambos dominios, respuesta TXT para cf2024-1._domainkey en ambos, DMARC quarantine en relnets.com. Sin política observada en _dmarc.relead.com.mx, confirmar con DNS autoritativo y remitentes antes de cambiar. No demuestra firma, alineación, TLS SMTP o entrega. OIDC y Turnstile desactivados en configuración local. Cookies Secure HttpOnly Strict, validación de origen y CSRF, consultas parametrizadas y membresía para lectura, descarga y operaciones masivas en rutas revisadas. Pendiente revisión exhaustiva de permisos, CORS, caché, recuperación y límites efectivos.
+
+## Hitos previstos, sin etiquetas de release
+1.0 reconciliar producción, respaldo y staging. 1.1 lector, enlaces, adjuntos y señales verificadas. 1.2 privacidad y excepciones. 1.3 productividad y accesibilidad. 1.4 Workers AI opcional sin herramientas. 1.5 MFA y diseño criptográfico revisado. 2.0 auditoría integral. Sin cambios de permisos, DNS, planes ni datos.
+
+## Entrega parcial de fases 1 y 2
+
+[PR 24](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/pull/24), rama security/reader-20261213. Sin merge, versión publicada ni migración. f3f4bd6 registra el inventario, d6e6967 reduce logs en src, 82d263e introduce public/reader.js, DOMPurify local, cambios de interfaz, lockfile y pruebas, cc8d664 mejora detección de imágenes ocultas y ajusta CI. Consultar [privacidad](PRIVACY.md), [matriz](TEST-REPORT.md), [amenazas](THREAT-MODEL.md) y [despliegue, costos y reversión](DEPLOYMENT.md).
+
+Al retomar, contrastar el artefacto de 5d2341f9 con main y revisar CI del último SHA. Validar staging remoto sin bindings de producción antes de promover el cambio. Verificar la presentación de newsletters y la reducción de funcionalidad de enlaces a HTTPS. Priorizar avisos pendientes de desarrollo, adjuntos y validación de autenticación del remitente. El bloqueo por vista es conservador mientras no exista un proxy aprobado. No se han iniciado fases 3 a 9 como entregas independientes.
+
+## Segundo punto de control · 13 diciembre 2026
+
+1a17e3d incorpora la vista CID en src/inline-images.ts, src/index.ts, src/messages.ts y public, con pruebas en test y scripts/test-reader.mjs. 3d9db07 añade staging local y recuperación sintética en staging/wrangler.json, scripts/test-staging.mjs y scripts/synthetic-recovery.mjs, integrados en CI. Ver TEST-REPORT.md. Sin cambios de esquema, producción o permisos. Al verificar nuevamente, main seguía en bb8ffa5 y Cloudflare al 100% en 5d2341f9. El HTML de la raíz, app.js, hosting.js, styles.css y hosting.css coincidieron byte por byte con main. Queda por verificar el código servidor y los ajustes efectivos del despliegue sin etiqueta.
+
+Siguiente control antes de promover el PR 24 en borrador: revisar el último CI, conciliar Worker y configuración, comprobar respaldo autorizado y recuperación reales con aislamiento. El entorno local no acredita un staging remoto. Quedan pendientes el análisis de descargas generales, cuarentena, compatibilidad CID adicional, límites de descompresión y revisión de los avisos de desarrollo.
+
+## Tercer punto de control · 13 diciembre 2026
+
+6cf09d2 introduce src/attachment-policy.ts y public/attachments.js, integra la política en mensajes, envío, vista CID y tarjetas de descarga y amplía las pruebas de Worker y staging. Sin migraciones, servicios, permisos o escrituras en producción. Se conserva una lectura R2 en la descarga normal. El navegador materializa el archivo como Blob antes de guardarlo, con límite de descarga de 20 MiB. El Worker inspecciona solo el inicio y permite transmitir el resto. El incremento de bundle comprimido frente al segundo punto fue de 1.65 KiB. Sin mediciones de costo o latencia reales. Ver THREAT-MODEL.md y TEST-REPORT.md.
+
+El PR 25 de OIDC (7731eb3) sigue independiente y añade la migración 0007. No aplicar esa migración desde esta rama. Reconfirmar los SHA antes de cualquier integración. Revisar compatibilidad de adjuntos legítimos antes de promover. Para revertir este bloque en código, revertir 6cf09d2 en una rama y validar de nuevo la protección CID. No cambia objetos ni esquema. Pendientes de conciliación del Worker activo y recuperación real, revisión de falsos positivos, cuarentena y perfiles de privacidad.
+
+Actualización de verificación. La combinación aislada de 6cf09d2 y 7731eb3 pasó 54/54 con un único proceso Vitest, staging y dry-run. El CI del PR 24 en b64e939 fue satisfactorio. Ambas ramas continúan independientes. La última consulta mostró main bb8ffa5 y la versión activa 5d2341f9 al 100%. No se desplegó ni se aplicó 0007 en remoto.
+
+## Cuarto punto de control · 13 diciembre 2026
+
+86cccbd añade la migración 0008, src/privacy.ts, la ruta autenticada en src/index.ts y pruebas en test/auth.integration.test.ts. ef3dc7b integra Mi cuenta → Seguridad y privacidad, los tres perfiles, selección de hosts por vista, limpieza optativa de consultas publicitarias sencillas y pruebas de navegador. Los perfiles se prueban en D1 local. La nueva tabla no se aplicó en remoto. Revisar PRIVACY.md, TEST-REPORT.md y DEPLOYMENT.md.
+
+La rama pasó 51 pruebas y la combinación aislada con el PR 25 en 7731eb3 pasó 57. La consulta de migraciones remotas desde el PR 24 mostró únicamente 0008 pendiente. Al cierre local main seguía en bb8ffa5 y producción en 5d2341f9 al 100%. No se aplicó 0007, no se hizo merge ni se cambió producción. Comprobar de nuevo el historial de ambas ramas y las migraciones de la rama integrada antes de cualquier promoción. Siguen pendientes la conciliación del Worker, respaldo real, staging remoto, revisión de avisos de desarrollo, cuarentena administrada y políticas de privacidad adicionales. No hay proxy ni excepciones de carga automática.
+
+## Quinto punto de control · 14 diciembre 2026
+
+En la rama del PR 24, bd799d8 añade la API de sesiones y actividad en src/account-sessions.ts, src/auth.ts y src/index.ts con pruebas en test/auth.integration.test.ts. 18fcc18 añade el panel en public y las pruebas de navegador en scripts. El titular necesitaba revisar accesos y cerrar uno sin interrumpir los demás. Se reutilizan las tablas de sesiones y auditoría. Véanse [alcance, costos y reversión](SECURITY.md) y [pruebas](TEST-REPORT.md).
+
+Última comparación antes de publicar el cambio de rama en GitHub: main bb8ffa5, PR 24 en 28d49dc, PR 25 en 7731eb3 y PR 26 en 6ecbc54. La integración del PR 26 es independiente y debe actualizarse antes de una promoción. Worker observado al 100% en 5d2341f9-e26b-4cbd-baae-b24b283ad437. La consulta remota desde esta rama aún muestra 0008 pendiente. Sin cambios de esquema, despliegue, altas de servicios ni envíos en esta entrega.
+
+Prioridad operativa alta. Las consultas HTTPS de portada y /health agotaron el tiempo en los nodos consultados. DNS resolvió. No se aisló la causa ni se confirmó una caída global. Contrastar el paso Check public Mail endpoints del CI con una red externa y los registros de disponibilidad del proveedor. La advertencia no invalida las pruebas locales. No promover con disponibilidad incierta. Siguen pendientes la identificación del código activo, respaldo y restauración reales, staging remoto y validación de la modalidad de envío descrita en DEPLOYMENT.md.
+
+## Sexto punto de control · 14 diciembre 2026
+
+e1fbd4c actualiza public/reader.js y public/app.js y sus pruebas de navegador en scripts/test-reader.mjs y scripts/test-privacy-ui.mjs. El análisis anterior omitía el texto exclusivo del HTML y el editor podía preseleccionar otra dirección sin confirmación. Ahora el lector explica las señales por enlace y el editor comprueba el destino al responder. Ver SECURITY.md y TEST-REPORT.md. Para revertir, revertir e1fbd4c en una rama y repetir las pruebas del lector y de staging. No hay datos que restaurar.
+
+La comparación inicial mostró main bb8ffa5, PR 24 en 68dfd66, PR 25 en 7731eb3 y PR 26 en 803d907. Este último incorporó 37f3fd0, anterior a la corrección de staging 68dfd66. No modificar la rama de integración concurrente. La consulta del Worker indicó 5d2341f9 al 100% y la de D1 mostró 0008 pendiente desde el PR 24. Sin despliegue, migraciones, nuevas dependencias, servicios de pago ni mensajes enviados. Restan conciliar el artefacto activo, verificar recuperación real y staging remoto, validar señales de autenticación del receptor y revisar falsos positivos. La comprobación de Astraea volvió a agotar el tiempo. El [CI de 68dfd66](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49206719604) había obtenido HTTP 200 en ambas rutas.
+
+## Séptimo punto de control · 14 diciembre 2026
+
+Se identificó una compilación reproducible del código activo. La rama principal bb8ffa52949a5302de8efdf379978e180e621f96 produce el mismo index.js que el Worker webmail-relnets 5d2341f9-e26b-4cbd-baae-b24b283ad437 al 100%. La revisión comparó el PR 24 en 85d1ea4, PR 25 en 7731eb3 y PR 26 en 803d907. La portada y /health respondieron 200 y Aeris confirmó /health desde Astraea. Ver TEST-REPORT.md para las diferencias y límites.
+
+5b962f6 añade scripts/verify_release.py, seis pruebas en scripts/test_verify_release.py, su ejecución sintética en CI y revisión de archivos Python en scripts/check-secrets.mjs. No introduce dependencias de ejecución, servicios de pago, migraciones ni despliegues. La comparación manual consume consultas de lectura de Cloudflare y solicitudes a los archivos públicos. No se midió la facturación real. Para retirar la herramienta revertir 5b962f6 en rama y actualizar las instrucciones de DEPLOYMENT.md. El Worker no necesita rollback por esta entrega.
+
+Siguiente paso operativo. Revisar la inserción de analítica en la portada sin relajar la CSP. Se confirmó que D1 devuelve un marcador de recuperación. Aún faltan verificar la copia de R2 y la restauración conjunta en destino aislado, comprobar rutas y reglas de recepción y completar staging remoto. No se recuperaron mensajes privados ni se modificaron recursos. No promover el PR 24 sobre la rama de integración concurrente sin actualizar los SHA, repetir CI y revisar las migraciones 0007 y 0008.
+
+## Octavo punto de control · 14 diciembre 2026
+
+El PR 24 partió de 4fb1448. En 60f2531 se actualizaron scripts/synthetic-recovery.mjs y scripts/test-staging.mjs. La prueba anterior dependía de un identificador de buzón de las migraciones y solo comparaba los datos almacenados. Ahora usa buzones sintéticos propios, identifica copias parciales y verifica el acceso por la API real del Worker local después de cerrar y volver a abrir el estado. Ver [recuperación](ROLLBACK.md) y [matriz](TEST-REPORT.md).
+
+Observaciones al inicio. Main seguía en bb8ffa5 y el Worker en 5d2341f9 al 100%. Portada y /health respondieron 200 y Astraea confirmó /health por Aeris. PR 25 en 7731eb3. PR 26 avanzó a a49f6cf. Se observó una rama SMTP2GO en 71c8078 que incluye una migración 0009. No activar ese transporte ni aplicar su migración como parte del ensayo. Mantener independientes las ramas y volver a comprobar sus revisiones antes de promover.
+
+La consulta de solo lectura confirmó un marcador de D1. El listado consultado de D1 y R2 mostró los recursos de producción y ningún otro nombre que combinase mail con staging, stage, backup, recovery o archive en la página consultada. No descarta destinos con otros nombres o en otro proveedor. No se accedió a objetos ni correos de producción. Falta identificar un destino cifrado autorizado y validar una restauración conjunta real, staging remoto y la diferencia de analítica en la portada.
+
+Sin cambios de runtime, esquema, configuración remota o facturación. Las pruebas suman operaciones locales de lectura y verificación. No se midió rendimiento de producción. Para retirar el ensayo nuevo revertir 60f2531 en rama y ejecutar CI. No hay datos remotos que revertir.

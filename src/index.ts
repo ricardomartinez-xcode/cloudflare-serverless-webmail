@@ -1,3 +1,4 @@
+import { mailDomains } from "./domains";
 import { imageProxy } from "./image-proxy";
 import { runEngineProbe } from "./mail-engine";
 import { retryQuarantine } from "./mail-quarantine";
@@ -47,16 +48,6 @@ const CSP = [
   "base-uri 'none'",
   "form-action 'self'"
 ].join("; ");
-
-type MultiDomainEnv = Env & { MAIL_DOMAINS?: string };
-
-function mailDomains(env: Env): string[] {
-  const configured = String((env as MultiDomainEnv).MAIL_DOMAINS || env.MAIL_DOMAIN || "")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  return Array.from(new Set(configured));
-}
 
 function domainFromAddress(address: string): string {
   const normalized = String(address || "").trim().toLowerCase();

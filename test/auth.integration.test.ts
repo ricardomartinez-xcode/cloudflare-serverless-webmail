@@ -58,7 +58,7 @@ async function dispatch(path: string, init: RequestInit = {}): Promise<Response>
   return response;
 }
 
-async function login(identifier: string, password: string, ip = "203.0.113.10") {
+async function login(identifier: string, password: string, ip = "203.0.113.10", domain?: unknown) {
   const response = await dispatch("/api/auth/login", {
     method: "POST",
     headers: {
@@ -66,7 +66,7 @@ async function login(identifier: string, password: string, ip = "203.0.113.10") 
       "content-type": "application/json",
       "cf-connecting-ip": ip
     },
-    body: JSON.stringify({ identifier, password })
+    body: JSON.stringify({ identifier, password, domain })
   });
   const body = await response.json<{ csrfToken?: string; error?: string }>();
   const setCookie = response.headers.get("set-cookie") || "";
@@ -80,6 +80,27 @@ async function login(identifier: string, password: string, ip = "203.0.113.10") 
 beforeEach(resetAuthData);
 
 describe("native login and sessions", () => {
+  it("isolates equal names across domains and never falls back to a global login", async () => {
+    const legacy = await createUser({ login: "sales" });
+    const domains = ["relnets.com", "relead.com.mx"];
+    for (const domain of domains) {
+      const email = "sales@" + domain;
+      const user = await createUser({ login: email, password: "synthetic password " + domain });
+      await env.WEBMAIL_DB.prepare("UPDATE users SET email=login WHERE id=?").bind(user.id).run();
+      const result = await login("SALES", user.password, undefined, domain.toUpperCase());
+      expect(result.response.status).toBe(200);
+      const session = await dispatch("/api/auth/session", { headers: { cookie: result.cookie } });
+      await expect(session.json()).resolves.toMatchObject({ user: { login: email } });
+      expect((await login(email, user.password)).response.status).toBe(200);
+    }
+    expect((await login("sales", legacy.password)).response.status).toBe(200);
+    for (const domain of [...domains, "example.com", " ", null, ["relnets.com"]]) {
+      expect((await login("sales", legacy.password, undefined, domain)).response.status).toBe(401);
+    }
+    expect((await login("sales@relnets.com", "synthetic password relnets.com", undefined, domains[1])).response.status).toBe(401);
+    expect((await login("sales", "synthetic password relnets.com", undefined, domains[1])).response.status).toBe(401);
+  });
+
   it("logs in with a native password and restores the session from a hashed token", async () => {
     const user = await createUser();
     const authenticated = await login("ALICE", user.password);
@@ -194,11 +215,13 @@ describe("one-time setup and recovery", () => {
     await env.WEBMAIL_DB.prepare(
       "INSERT INTO recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), user.id, await hashRecoveryCode(code), new Date().toISOString()).run();
-    const recover = () => dispatch("/api/auth/recovery-code", {
+    await env.WEBMAIL_DB.prepare("UPDATE users SET email='alice@relnets.com' WHERE id=?").bind(user.id).run();
+    const recover = (domain = "relnets.com") => dispatch("/api/auth/recovery-code", {
       method: "POST",
       headers: { origin: "https://mail.relead.com.mx", "content-type": "application/json" },
-      body: JSON.stringify({ identifier: "alice", code })
+      body: JSON.stringify({ identifier: "alice", code, domain })
     });
+    expect((await recover("relead.com.mx")).status).toBe(401);
     const first = await recover();
     expect(first.status).toBe(200);
     await expect(first.json()).resolves.toMatchObject({ ok: true, setupPath: expect.stringContaining("/#/setup?token=") });

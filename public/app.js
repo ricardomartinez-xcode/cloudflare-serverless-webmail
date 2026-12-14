@@ -432,7 +432,7 @@
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
-    setAuthPanel("login", "Iniciar sesión", "Usa el usuario o correo asociado a tu cuenta de acceso.");
+    setAuthPanel("login", "Iniciar sesión", "Escribe tu usuario o correo completo. Para entrar con la parte anterior a @, elige el dominio de tu cuenta.");
     setAuthMessage(message || "");
     elements.loginPassword.value = "";
     document.title = "Relnets Mail · Iniciar sesión";
@@ -1552,6 +1552,19 @@
   async function configureTurnstile() {
     try {
       const config = await apiFetch("/api/auth/config");
+      for (const id of ["login-domain", "recovery-domain"]) {
+        const select = byId(id);
+        if (!select || !Array.isArray(config.mailDomains)) continue;
+        const selected = select.value;
+        select.options.length = 1;
+        for (const domain of new Set(config.mailDomains)) {
+          if (typeof domain === "string" && /^[a-z0-9.-]+$/i.test(domain)) {
+            select.add(new Option("@" + domain, domain));
+          }
+        }
+        select.value = selected;
+        select.parentElement.hidden = select.options.length < 2;
+      }
       const sso = config && config.sso;
       if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
       const signupLink = byId("signup-link");
@@ -1830,6 +1843,7 @@
         method: "POST",
         body: JSON.stringify({
           identifier: elements.loginIdentifier.value.trim(),
+          domain: byId("login-domain")?.value || "",
           password: elements.loginPassword.value,
           turnstileToken: challenge ? challenge.value : ""
         })
@@ -1888,6 +1902,7 @@
         method: "POST",
         body: JSON.stringify({
           identifier: elements.recoveryIdentifier.value.trim(),
+          domain: byId("recovery-domain")?.value || "",
           code: elements.recoveryCode.value.trim()
         })
       });
@@ -2504,8 +2519,18 @@
       );
     } else {
       elements.adminDialogTitle.textContent = "Crear usuario y buzón";
+      const access = adminField("Acceso", "loginMode", "select", [
+        { label: "Dirección del nuevo buzón", value: "mailbox" },
+        { label: "Usuario independiente", value: "legacy" }
+      ]);
+      const [login, email, name, role] = userFields();
+      const modeSelect = access.querySelector("select");
+      modeSelect.addEventListener("change", () => {
+        if (modeSelect.value === "legacy") name.before(login, email, role);
+        else for (const field of [login, email, role]) field.remove();
+      });
       elements.adminDialogContent.append(
-        ...userFields(),
+        access, name,
         adminField("Nombre del buzón (antes de @)", "localPart", "text"),
         adminField("Dominio de correo", "domain", "select",
           state.mailDomains.map((domain) => ({ label: `@${domain}`, value: domain }))),
@@ -2561,6 +2586,8 @@
   elements.requiredPasswordForm.addEventListener("submit", submitRequiredPassword);
   elements.showRecovery.addEventListener("click", () => {
     setAuthMessage("");
+    byId("recovery-domain").value = byId("login-domain").value;
+    elements.recoveryIdentifier.value = elements.loginIdentifier.value;
     setAuthPanel("recovery", "Recuperar acceso", "Usa uno de los códigos entregados previamente por un administrador.");
   });
   elements.authBackLogin.addEventListener("click", () => showLogin(""));

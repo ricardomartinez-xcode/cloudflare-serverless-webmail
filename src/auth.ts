@@ -1,3 +1,4 @@
+import { mailDomains } from "./domains";
 import { beginFactor, findKey, finishFactor } from "./passkeys";
 import type { Principal, PrincipalMailbox, SessionRow, UserRow } from "./types";
 import {
@@ -44,6 +45,7 @@ interface CreatedSession {
 }
 
 interface LoginBody {
+  domain?: unknown;
   identifier?: unknown;
   password?: unknown;
   turnstileToken?: unknown;
@@ -420,15 +422,33 @@ function loginFailure(): Response {
   return json({ error: LOGIN_ERROR, code: "invalid_credentials" }, 401);
 }
 
+// A domain qualifies a sign-in address. It never grants mailbox membership.
+async function loginUser(env: Env, body: LoginBody): Promise<UserRow | null> {
+  const identifier = typeof body.identifier === "string" ? body.identifier.trim().toLowerCase() : "";
+  const domain = body.domain === undefined ? "" :
+    typeof body.domain === "string" ? body.domain.trim().toLowerCase() : null;
+  if (!identifier || identifier.length > 254 || domain === null ||
+      (body.domain !== undefined && body.domain !== "" && !domain)) return null;
+  if (domain && !mailDomains(env).includes(domain)) return null;
+  if (domain || identifier.includes("@")) {
+    const address = identifier.includes("@") ? identifier : `${identifier}@${domain}`;
+    if (normalizeAddress(address) !== address || !isValidAddress(address) ||
+        (domain && !address.endsWith("@" + domain))) return null;
+    return env.WEBMAIL_DB.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE")
+      .bind(address).first<UserRow>();
+  }
+  return env.WEBMAIL_DB.prepare("SELECT * FROM users WHERE login = ? COLLATE NOCASE")
+    .bind(identifier).first<UserRow>();
+}
+
 async function handleLogin(request: Request, env: Env): Promise<Response> {
   requireOrigin(request);
   const body = await readJsonObject<LoginBody>(request);
-  const identifier = typeof body.identifier === "string"
-    ? body.identifier.trim().toLowerCase().slice(0, 254)
-    : "";
+  const user = await loginUser(env, body);
+  const identifier = typeof body.identifier === "string" ? body.identifier.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
   const ipHash = await requestIpHash(request, env);
-  const accountHash = await securityIdentifier(env, "account", identifier || "invalid");
+  const accountHash = await securityIdentifier(env, "account", user?.login || identifier || "invalid");
   const accountSince = new Date(Date.now() - 15 * 60 * 1000).toISOString();
   const ipSince = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const [accountAttempts, ipAttempts] = await Promise.all([
@@ -436,11 +456,6 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
     recentAttemptCount(env, "ip_hash", ipHash, ipSince)
   ]);
 
-  const user = identifier
-    ? await env.WEBMAIL_DB.prepare(
-        "SELECT * FROM users WHERE login = ? COLLATE NOCASE OR email = ? COLLATE NOCASE LIMIT 1"
-      ).bind(identifier, normalizeAddress(identifier)).first<UserRow>()
-    : null;
   const record = user?.password_hash && user.password_salt
     ? {
         hash: user.password_hash,
@@ -611,16 +626,11 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
 
 async function handleRecoveryCode(request: Request, env: Env): Promise<Response> {
   requireOrigin(request);
-  const body = await readJsonObject<{ identifier?: unknown; code?: unknown }>(request);
-  const identifier = typeof body.identifier === "string" ? body.identifier.trim().toLowerCase() : "";
+  const body = await readJsonObject<LoginBody & { code?: unknown }>(request);
   const code = typeof body.code === "string" ? body.code : "";
   const codeHash = await hashRecoveryCode(code);
-  const user = identifier
-    ? await env.WEBMAIL_DB.prepare(
-        "SELECT * FROM users WHERE (login = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) AND status = 'active' LIMIT 1"
-      ).bind(identifier, normalizeAddress(identifier)).first<UserRow>()
-    : null;
-  const recovery = user
+  const user = await loginUser(env, body);
+  const recovery = user?.status === "active"
     ? await env.WEBMAIL_DB.prepare(
         `SELECT id FROM recovery_codes
          WHERE user_id = ? AND code_hash = ? AND used_at IS NULL AND revoked_at IS NULL LIMIT 1`

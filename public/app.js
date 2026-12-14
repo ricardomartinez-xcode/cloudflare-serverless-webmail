@@ -1485,6 +1485,125 @@
   let privacyRead = 0;
   let savingPrivacy = false;
 
+  const sessionPanel = byId("account-sessions");
+  const sessionPath = "/api/account/sessions";
+  const sessionStatus = byId("session-status");
+  const sessionList = byId("session-list");
+  const securityEvents = byId("security-activity");
+  const closeOthers = byId("revoke-others");
+  const sessionRefresh = byId("session-refresh");
+  const eventLabels = {
+    "auth.login_succeeded": "Inicio de sesión",
+    "auth.oidc_login_succeeded": "Inicio de sesión con SSO",
+    "auth.login_failed": "Intento de acceso fallido",
+    "auth.logout": "Cierre de sesión",
+    "auth.logout_all": "Cierre de todas las sesiones",
+    "auth.session_revoked": "Revocación de acceso",
+    "auth.password_changed": "Cambio de contraseña",
+    "auth.recovery_code_consumed": "Uso de código de recuperación"
+  };
+  let sessionRequest = 0;
+
+  function sessionTime(value, label = "") {
+    const time = createElement("time", null, label + new Date(value).toLocaleString("es-MX", {
+      dateStyle:"medium", timeStyle:"short"
+    }));
+    time.dateTime = value;
+    return time;
+  }
+
+  function clearSessionPanel() {
+    sessionRequest++;
+    sessionList.replaceChildren();
+    securityEvents.replaceChildren();
+    sessionStatus.textContent = "";
+    closeOthers.hidden = true;
+    closeOthers.disabled = false;
+    byId("recent-security").hidden = true;
+    sessionRefresh.disabled = false;
+  }
+
+  function selectSecuritySection(sessions) {
+    clearSessionPanel();
+    privacyForm.hidden = sessions;
+    sessionPanel.hidden = !sessions;
+    byId("show-privacy").setAttribute("aria-pressed", String(!sessions));
+    byId("show-sessions").setAttribute("aria-pressed", String(sessions));
+    if (sessions) loadAccountSessions();
+  }
+
+  function renderAccountSessions(data) {
+    for (const session of data.sessions) {
+      const item = createElement("li", session.current ? "current-session" : null);
+      const info = createElement("div");
+      append(info, createElement("strong", null, session.current ? "Esta sesión · " + session.device : session.device),
+        sessionTime(session.createdAt, "Inicio · "), sessionTime(session.lastSeenAt, "Última actividad · "));
+      item.append(info);
+      if (!session.current) {
+        const button = createElement("button", "text-button", "Cerrar sesión");
+        button.type = "button";
+        button.setAttribute("aria-label", "Cerrar sesión en " + session.device);
+        button.addEventListener("click", () => revokeSessions(session.id,
+          "¿Cerrar la sesión de " + session.device + "? Se conservará esta sesión."));
+        item.append(button);
+      }
+      sessionList.append(item);
+    }
+    closeOthers.hidden = !data.sessions.some(item => !item.current);
+    for (const event of data.events) {
+      const label = eventLabels[event.action];
+      if (!label) continue;
+      const row = createElement("li");
+      append(row, createElement("span", null, label), sessionTime(event.at));
+      securityEvents.append(row);
+    }
+    byId("recent-security").hidden = !securityEvents.childElementCount;
+  }
+
+  async function loadAccountSessions(notice = "") {
+    clearSessionPanel();
+    const current = sessionRequest;
+    sessionRefresh.disabled = true;
+    sessionStatus.textContent = notice || "Consultando sesiones…";
+    try {
+      const data = await apiFetch(sessionPath, {signal:AbortSignal.timeout(10000)});
+      if (current !== sessionRequest || !privacyDialog.open) return;
+      renderAccountSessions(data);
+      sessionStatus.textContent = notice;
+    } catch {
+      if (current !== sessionRequest) return;
+      sessionStatus.textContent = notice + " No se pudieron consultar las sesiones. Pulsa Actualizar.";
+    } finally {
+      if (current === sessionRequest) sessionRefresh.disabled = false;
+    }
+  }
+
+  async function revokeSessions(target, question) {
+    if (!state.session || sessionRefresh.disabled || !confirm(question)) return;
+    const current = ++sessionRequest;
+    sessionPanel.querySelectorAll("button").forEach(button => { button.disabled = true; });
+    sessionStatus.textContent = "Cerrando sesiones…";
+    sessionStatus.focus();
+    try {
+      const result = await apiFetch(sessionPath, {
+        method:"POST", body:JSON.stringify({target}), signal:AbortSignal.timeout(10000)
+      });
+      if (current !== sessionRequest) return;
+      await loadAccountSessions("Sesiones cerradas: " + result.revoked + ". Esta sesión sigue activa.");
+    } catch {
+      if (current !== sessionRequest) return;
+      clearSessionPanel();
+      sessionStatus.textContent = "No se pudo confirmar el cierre. Pulsa Actualizar para comprobarlo.";
+    }
+  }
+
+  byId("show-privacy").addEventListener("click", () => selectSecuritySection(false));
+  byId("show-sessions").addEventListener("click", () => selectSecuritySection(true));
+  sessionRefresh.addEventListener("click", () => loadAccountSessions());
+  closeOthers.addEventListener("click", () => revokeSessions("others",
+    "¿Cerrar todas las demás sesiones de correo? Esta sesión seguirá activa."));
+  privacyDialog.addEventListener("close", clearSessionPanel);
+
   function privacyBusy(busy) {
     byId("privacy-choices").disabled = busy;
     byId("privacy-save").disabled = busy;
@@ -1525,6 +1644,7 @@
     privacyBusy(true);
     privacyForm.reset();
     byId("privacy-status").textContent = "Consultando preferencias…";
+    selectSecuritySection(false);
     privacyDialog.showModal();
     refreshPrivacy(state.session);
   });
@@ -1544,6 +1664,7 @@
     savingPrivacy = true;
     privacyBusy(true);
     byId("privacy-close").disabled = true;
+    byId("show-sessions").disabled = true;
     byId("privacy-status").textContent = "Guardando…";
     try {
       const settings = await apiFetch(privacyPath, {
@@ -1561,6 +1682,7 @@
     } finally {
       savingPrivacy = false;
       byId("privacy-close").disabled = false;
+      byId("show-sessions").disabled = false;
     }
   });
 

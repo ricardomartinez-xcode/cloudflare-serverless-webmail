@@ -28,6 +28,25 @@ export async function verifyPrivacyPanel(page, origin, width) {
     }
     return route.fulfill({json:current});
   });
+  const time = "2026-12-14T01:02:03Z";
+  const devices = [
+    {current:true, device:"Safari · iOS", createdAt:time, lastSeenAt:time},
+    {current:false, device:"Firefox · Linux", id:"first", createdAt:time, lastSeenAt:time},
+    {current:false, device:"Chrome · Android", id:"second", createdAt:time, lastSeenAt:time}
+  ];
+  const revocations = [];
+  let offline = false;
+  await page.route(origin + "/api/account/sessions", route => {
+    const request = route.request();
+    if (offline) return route.fulfill({status:503,json:{error:"Unavailable"}});
+    if (request.method() === "POST") {
+      const {target} = request.postDataJSON();
+      revocations.push([target,request.headers()["x-csrf-token"]]);
+      const removed = target === "others" ? devices.splice(1) : devices.splice(devices.findIndex(d => d.id === target),1);
+      return route.fulfill({json:{revoked:removed.length}});
+    }
+    return route.fulfill({json:{sessions:devices,events:[{action:"auth.login_failed",at:time}]}});
+  });
   await page.reload({waitUntil:"networkidle"});
   const mobile = width === 390;
   if (mobile) await page.locator("#menu-button").click({timeout:5000});
@@ -39,6 +58,34 @@ export async function verifyPrivacyPanel(page, origin, width) {
   };
   await open();
   assert.equal(await page.locator("#privacy-choices input:checked").inputValue(),"balanced");
+  await page.locator("#show-sessions").click();
+  await page.getByText("Esta sesión · Safari · iOS").waitFor({timeout:5000});
+  assert.equal(await page.locator("#session-list .current-session button").count(),0);
+  assert.equal(await page.locator("#session-list li").count(),3);
+  assert.ok(await page.getByText("Intento de acceso fallido").isVisible());
+  assert.ok(await page.locator("#privacy-dialog").evaluate(d => d.scrollWidth <= d.clientWidth));
+  const firefox = page.getByRole("button",{name:"Cerrar sesión en Firefox · Linux"});
+  await firefox.click();
+  assert.deepEqual(revocations,[]);
+  page.once("dialog",d => d.accept());
+  await firefox.click();
+  await page.getByText(/Sesiones cerradas/).waitFor({timeout:5000});
+  await page.locator("#session-refresh:enabled").waitFor({timeout:5000});
+  assert.equal(await page.locator("#session-list li").count(),2);
+  page.once("dialog",d => d.accept());
+  await page.locator("#revoke-others").click();
+  await page.locator("#session-refresh:enabled").waitFor({timeout:5000});
+  assert.deepEqual(revocations,[["first","synthetic"],["others","synthetic"]]);
+  assert.equal(await page.locator("#session-list li").count(),1);
+  assert.ok(await page.locator("#revoke-others").isHidden());
+  offline = true;
+  await page.locator("#session-refresh").click();
+  await page.getByText(/No se pudieron consultar las sesiones/).waitFor({timeout:5000});
+  assert.equal(await page.locator("#session-list li").count(),0);
+  offline = false;
+  await page.locator("#session-refresh").click();
+  await page.getByText("Esta sesión · Safari · iOS").waitFor({timeout:5000});
+  await page.locator("#show-privacy").click();
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#privacy-dialog").isVisible(), false);
   await open();
@@ -70,11 +117,13 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await page.getByText("El perfil cambió en otra sesión.").waitFor({timeout:5000});
   assert.equal(await page.locator("#privacy-save").isDisabled(),true);
   await page.locator("#privacy-close").click();
+  await page.locator("#privacy-dialog").waitFor({state:"hidden",timeout:5000});
   unavailable = true;
   await page.locator("#privacy-button").click();
   await page.getByText(/No se pudo leer tu perfil/).waitFor({timeout:5000});
   assert.equal(await page.locator("#privacy-save").isDisabled(),true);
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
   await page.locator("#privacy-close").click();
+  await page.locator("#privacy-dialog").waitFor({state:"hidden",timeout:5000});
   console.log("Privacy UI OK",width);
 }

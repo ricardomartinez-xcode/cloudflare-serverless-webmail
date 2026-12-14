@@ -31,7 +31,7 @@ try {
   const health = await fetch(origin + "/health");
   assert.equal(health.status, 200);
   assert.deepEqual((await health.json()).mailDomains, ["mailbox.test"]);
-  for (const path of ["/api/preferences/privacy", "/api/messages", "/api/messages/abc/inline/def", "/api/attachments/abc"]) {
+  for (const path of ["/api/account/sessions", "/api/preferences/privacy", "/api/messages", "/api/messages/abc/inline/def", "/api/attachments/abc"]) {
     const response = await fetch(origin + path);
     assert.equal(response.status, 401, path);
     assert.match(response.headers.get("cache-control"), /no-store/);

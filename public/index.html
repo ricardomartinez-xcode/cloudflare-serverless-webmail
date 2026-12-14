@@ -7,12 +7,12 @@
     <meta name="theme-color" content="#f1f5fa">
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261213d">
+    <link rel="stylesheet" href="/styles.css?v=20261214a">
     <link rel="stylesheet" href="/hosting.css?v=20261130d">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/app.js?v=20261213d" defer></script>
+    <script src="/app.js?v=20261214a" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -326,11 +326,15 @@
     </dialog>
 
     <dialog id="privacy-dialog" aria-labelledby="privacy-title">
-      <form id="privacy-form">
         <header class="privacy-heading">
           <div><p class="eyebrow">Mi cuenta</p><h2 id="privacy-title">Seguridad y privacidad</h2></div>
           <button type="button" class="icon-button" id="privacy-close" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
         </header>
+      <div class="security-sections" role="group" aria-label="Secciones de seguridad">
+        <button id="show-privacy" type="button" aria-pressed="true" aria-controls="privacy-form">Privacidad</button>
+        <button id="show-sessions" type="button" aria-pressed="false" aria-controls="account-sessions">Sesiones y actividad</button>
+      </div>
+      <form id="privacy-form">
         <fieldset id="privacy-choices">
           <legend>Perfil de lectura</legend>
           <label><input name="profile" type="radio" value="maximum">
@@ -351,6 +355,20 @@
           <button type="submit" id="privacy-save" class="primary-button">Guardar</button>
         </footer>
       </form>
+      <section id="account-sessions" aria-labelledby="session-heading" hidden>
+        <div class="sessions-heading">
+          <h3 id="session-heading">Sesiones activas</h3>
+          <button id="session-refresh" class="text-button" type="button">Actualizar</button>
+        </div>
+        <p class="session-hint">El navegador y el sistema son aproximados. Las horas se muestran en tu zona local.</p>
+        <p id="session-status" role="status" tabindex="-1"></p>
+        <ul id="session-list" aria-label="Sesiones activas"></ul>
+        <button type="button" id="revoke-others" class="secondary-button" hidden>Cerrar las demás sesiones</button>
+        <section id="recent-security" aria-labelledby="activity-heading" hidden>
+          <h3 id="activity-heading">Actividad reciente</h3>
+          <ol id="security-activity"></ol>
+        </section>
+      </section>
     </dialog>
 
     <dialog class="composer compact-dialog" id="password-dialog" aria-labelledby="password-dialog-title">

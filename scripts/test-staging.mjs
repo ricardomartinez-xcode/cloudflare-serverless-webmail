@@ -1,5 +1,6 @@
 import { verifyPrivacyPanel } from "./test-privacy-ui.mjs";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,9 +23,10 @@ try {
   const destination = join(state, "destination");
   for (const dir of [source, destination]) execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply",
     "WEBMAIL_DB", "--local", "--config", config, "--persist-to", dir], {stdio:"pipe"});
-  await checkRecovery(source, destination);
+  const verifyRestoredMail = await checkRecovery(source, destination);
   worker = await unstable_dev("src/index.ts", {
     config, ip:"127.0.0.1", port:0, local:true, envFiles:[], persistTo:destination, logLevel:"error",
+    vars:{AUTH_ENCRYPTION_KEY:randomBytes(32).toString("base64url"), AUTH_PASSWORD_ITERATIONS:"100000"},
     experimental:{forceLocal:true,watch:false,disableDevRegistry:true,disableExperimentalWarning:true}
   });
   const origin = "http://127.0.0.1:" + worker.port;
@@ -36,6 +38,7 @@ try {
     assert.equal(response.status, 401, path);
     assert.match(response.headers.get("cache-control"), /no-store/);
   }
+  await verifyRestoredMail(origin);
   browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   for (const width of [390, 1280]) {
     const page = await browser.newPage({viewport:{width,height:844}});

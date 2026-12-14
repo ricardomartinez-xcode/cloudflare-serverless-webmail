@@ -80,3 +80,18 @@ El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-se
 | Archivos de bb8ffa5 | 27/28 idénticos | La primera comprobación con cliente genérico no validó archivos, con 403 observado para app.js. Con identificación explícita del verificador, solo difiere index.html. La portada pasa de 25179 a 25546 bytes. Una etiqueta adicional de static.cloudflareinsights.com y su salto de línea explican los 367 bytes. La respuesta conserva script-src limitado al propio origen y challenges.cloudflare.com. No se comprobó ejecución de analítica. |
 | Pruebas sin red | 6/6 | python3 -B scripts/test_verify_release.py. Módulo alterado o extra, versión equivocada o dividida, desvíos de configuración, archivos transformados, fallo de lectura y redirecciones. check:secrets correcto. |
 | Recuperación | Parcial | D1 devolvió un marcador en la consulta de solo lectura. Sin restauración real ni verificación de R2. |
+
+## Recuperación y aislamiento tras el reinicio · 60f2531
+
+| Prueba | Resultado local | Evidencia y límites |
+| --- | --- | --- |
+| Configuración local y migraciones | Pasó | Dos estados de Wrangler independientes con remote desactivado. Solo cuentas sintéticas en mailbox.test. |
+| Integridad de la copia | Pasó | Se rechazaron la ausencia de mapeo de buzón, un objeto omitido, corrupción binaria, cambio de buzón, asunto o MIME y sustitución de bytes con hash de objeto recalculado. La huella del conjunto se conserva en memoria. |
+| Fallos parciales | Pasó | Con almacén en memoria se interrumpió la segunda escritura y se corrompieron bytes durante otra copia. Ambas dejaron cero mensajes y adjuntos en D1. Se rechazó reintentar sobre objetos parciales o mensajes ya restaurados. |
+| D1 y R2 simulados | Pasó | Dos filas, tres objetos releídos, foreign_key_check sin errores, quick_check correcto. El primer intento con integrity_check recibió SQLITE_AUTH. Se cambió a [quick_check admitido por D1](https://developers.cloudflare.com/d1/sql-api/sql-statements/#pragma-quick_check). |
+| API del Worker local | Pasó | Dos inicios de sesión nativos en el estado restaurado, sin simular HTTP. Bandeja, búsqueda, cuerpo, descarga e imagen CID disponibles para el titular y 403 para el segundo usuario. Su bandeja propia permaneció vacía. Verificación no-store y comparación SHA-256 de ambas descargas. |
+| Chromium a 390 y 1280 px | Pasó | El ensayo posterior de interfaz conserva sus propias respuestas simuladas. No envía correo. |
+
+No se ensayó la recuperación de cuentas, credenciales, correo histórico ni adjuntos reales. Una copia de este tamaño no mide el RTO de producción.
+
+El árbol temporal f31b664 con 60f2531 y a49f6cf pasó el mismo ensayo de staging y 61/61 pruebas de Vitest en nueve archivos. Sin fusionar ramas ni usar el proveedor real de identidad.

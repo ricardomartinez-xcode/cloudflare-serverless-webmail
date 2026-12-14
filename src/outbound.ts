@@ -1,3 +1,4 @@
+import { planInternalMail, prepareInternalCopies } from "./internal-mail";
 import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
@@ -176,7 +177,6 @@ export async function sendMessage(
     return json({ error: "You cannot send from this address" }, 403);
   }
 
-  const useSmtp2go = smtp2goEnabled(env, from);
   const mailbox = from;
   const existing = await env.WEBMAIL_DB.prepare(
     `SELECT id, delivery_status, message_id FROM messages
@@ -201,6 +201,8 @@ export async function sendMessage(
     return json({ error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` }, 400);
   }
 
+  const internalTargets = await planInternalMail(env, [...to,...cc,...bcc]);
+  const useSmtp2go = !internalTargets && smtp2goEnabled(env, from);
   await limitSignupSend(env, principal.user.id, totalRecipients);
   const replyToCandidate = normalizeAddress(formString(form, "replyTo"));
   if (replyToCandidate && !isValidAddress(replyToCandidate)) {
@@ -259,6 +261,7 @@ export async function sendMessage(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const datePath = now.slice(0, 10);
+  const internalMessageId = `<${id}@${from.split("@").at(-1)}>`;
   const bodyKey = `bodies/outbound/${datePath}/${id}.json`;
   const storedBody: StoredBody = { text: rawText, hasHtml: false, truncated: false };
   const preparedAttachments: PreparedAttachment[] = [];
@@ -333,14 +336,24 @@ export async function sendMessage(
         )
       );
     }
+    if (internalTargets) {
+      statements.push(...await prepareInternalCopies(env,internalTargets,{
+        from,to,cc,replyTo:replyToCandidate || null,subject,body:storedBody,attachments:preparedAttachments,
+        now,rawSize:estimatedMimeBytes,messageId:internalMessageId
+      },objectKeys));
+      statements.push(env.WEBMAIL_DB.prepare(
+        "UPDATE messages SET delivery_status='accepted',message_id=? WHERE id=?"
+      ).bind(internalMessageId,id));
+    }
     if (useSmtp2go) statements.push(reserveSmtp2go(env, id, totalRecipients));
     await env.WEBMAIL_DB.batch(statements);
   } catch (error) {
-    await cleanupObjects(env, objectKeys);
+    // Confirm absence before cleanup: an ambiguous database response may have committed.
     const raced = await env.WEBMAIL_DB.prepare(
       `SELECT id, delivery_status, message_id FROM messages
        WHERE mailbox_id = ? AND direction = 'outbound' AND client_request_id = ?`
     ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
+    if (!raced || raced.id !== id) await cleanupObjects(env, objectKeys);
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
     if (reason.includes("smtp2go_quota_guard")) {
@@ -367,6 +380,12 @@ export async function sendMessage(
     console.error("outbound_audit_failed");
   }));
 
+  if (internalTargets) {
+    ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_accepted", "message", id, {
+      mailboxId: authorizedMailbox.id, recipientCount: totalRecipients, transport:"internal"
+    },principal.ipHash).catch(() => console.error("internal_audit_failed")));
+    return json({ok:true,accepted:true,id,messageId:internalMessageId,deliveryStatus:"accepted",transport:"internal"},201);
+  }
   const markerKey = `outbox/attempts/${id}.json`;
   const sendingMarker: OutboxMarker = { id, status: "sending", createdAt: now };
   try {

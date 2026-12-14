@@ -57,4 +57,31 @@ describe("SMTP2GO transport, no live requests", () => {
     expect(count?.n).toBe(100);
     await env.WEBMAIL_DB.prepare("DELETE FROM smtp2go_attempts").run();
   });
+  it("rejects a reservation over the rolling monthly budget even after daily limits reset", async () => {
+    await env.WEBMAIL_DB.prepare("DELETE FROM smtp2go_attempts").run();
+    try {
+      for (let i=0;i<9;i++) {
+        await env.WEBMAIL_DB.prepare(
+          "INSERT INTO smtp2go_attempts VALUES (?, CAST(strftime('%s','now') AS INTEGER)-172800, 100)"
+        ).bind(crypto.randomUUID()).run();
+      }
+      await expect(reserveSmtp2go(env,crypto.randomUUID(),1).run()).rejects.toThrow(/smtp2go_quota_guard/);
+    } finally {
+      await env.WEBMAIL_DB.prepare("DELETE FROM smtp2go_attempts").run();
+    }
+  });
+  it("rolls back the entire D1 batch when a quota reservation would overflow", async () => {
+    await env.WEBMAIL_DB.prepare("DELETE FROM smtp2go_attempts").run();
+    try {
+      await expect(env.WEBMAIL_DB.batch([
+        reserveSmtp2go(env,crypto.randomUUID(),100),
+        reserveSmtp2go(env,crypto.randomUUID(),100)
+      ])).rejects.toThrow(/smtp2go_quota_guard/);
+      const result = await env.WEBMAIL_DB.prepare("SELECT COUNT(*) AS n FROM smtp2go_attempts").first<{n:number}>();
+      expect(result?.n).toBe(0);
+    } finally {
+      await env.WEBMAIL_DB.prepare("DELETE FROM smtp2go_attempts").run();
+    }
+  });
+
 });

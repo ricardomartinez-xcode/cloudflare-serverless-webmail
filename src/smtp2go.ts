@@ -24,8 +24,16 @@ export function smtp2goEnabled(env: Env, sender: string): boolean {
 
 export function reserveSmtp2go(env: Env, id: string, recipients: number): D1PreparedStatement {
   return env.WEBMAIL_DB.prepare(
-    "INSERT INTO smtp2go_attempts(message_id, attempted_at, recipient_count) VALUES (?, CAST(strftime('%s','now') AS INTEGER), ?)"
-  ).bind(id, recipients);
+    `INSERT INTO smtp2go_attempts(message_id, attempted_at, recipient_count)
+     SELECT ?, clock.now_s,
+       CASE WHEN ? BETWEEN 1 AND 100
+         AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
+           WHERE attempted_at >= clock.now_s - 86400), 0) <= 180
+         AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
+           WHERE attempted_at >= clock.now_s - 2678400), 0) <= 900
+       THEN ? ELSE 0 END
+     FROM (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_s) AS clock`
+  ).bind(id, recipients, recipients, recipients, recipients);
 }
 
 function base64(data: ArrayBuffer): string {
@@ -43,6 +51,7 @@ export async function sendSmtp2go(env: Env, message: Smtp2goMessage, fetcher: ty
   const response = await fetcher("https://api.smtp2go.com/v3/email/send", {
     method: "POST",
     redirect: "error",
+    signal: AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
       "Accept": "application/json",

@@ -343,7 +343,7 @@ export async function sendMessage(
     ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
-    if (reason.includes("smtp2go_daily_quota") || reason.includes("smtp2go_monthly_quota")) {
+    if (reason.includes("smtp2go_quota_guard")) {
       return json({ error: "SMTP2GO free-plan sending budget reached.", code: "smtp2go_quota" }, 429);
     }
     if (reason.includes("outbound_minute_limit")) {

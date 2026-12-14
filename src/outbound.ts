@@ -1,3 +1,4 @@
+import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
 import type { Principal } from "./types";
@@ -175,6 +176,7 @@ export async function sendMessage(
     return json({ error: "You cannot send from this address" }, 403);
   }
 
+  const useSmtp2go = smtp2goEnabled(env, from);
   const mailbox = from;
   const existing = await env.WEBMAIL_DB.prepare(
     `SELECT id, delivery_status, message_id FROM messages
@@ -331,6 +333,7 @@ export async function sendMessage(
         )
       );
     }
+    if (useSmtp2go) statements.push(reserveSmtp2go(env, id, totalRecipients));
     await env.WEBMAIL_DB.batch(statements);
   } catch (error) {
     await cleanupObjects(env, objectKeys);
@@ -340,6 +343,9 @@ export async function sendMessage(
     ).bind(authorizedMailbox.id, clientRequestId).first<ExistingSend>();
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
+    if (reason.includes("smtp2go_daily_quota") || reason.includes("smtp2go_monthly_quota")) {
+      return json({ error: "SMTP2GO free-plan sending budget reached.", code: "smtp2go_quota" }, 429);
+    }
     if (reason.includes("outbound_minute_limit")) {
       return json({ error: "Send rate limit reached. Try again shortly." }, 429);
     }
@@ -379,7 +385,7 @@ export async function sendMessage(
     }, 503);
   }
 
-  let result: EmailSendResult;
+  let result: { messageId: string };
   try {
     const builder: EmailMessageBuilder = {
       from,
@@ -400,7 +406,10 @@ export async function sendMessage(
           }
         : {})
     };
-    result = await env.SEND_EMAIL.send(builder);
+    result = useSmtp2go
+      ? await sendSmtp2go(env, {from, to, cc, bcc, replyTo: replyToCandidate || undefined,
+          subject, text: rawText, attachments: preparedAttachments})
+      : await env.SEND_EMAIL.send(builder);
   } catch (error) {
     console.error("email_service_send_failed");
     const marker: OutboxMarker = {

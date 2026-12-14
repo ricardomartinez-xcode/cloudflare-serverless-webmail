@@ -2,6 +2,10 @@ export {};
 
 declare global {
   interface Env {
+    SMTP2GO_ENABLED?: string;
+    SMTP2GO_SENDER_DOMAINS?: string;
+    /** Worker secret. Never include in Git, logs or client responses. */
+    SMTP2GO_API_KEY?: string;
     MAIL_SIGNUP_ENABLED?: string;
     MAIL_SIGNUP_DOMAINS?: string;
     /** Confidential OIDC client secret; never store in wrangler.jsonc. */

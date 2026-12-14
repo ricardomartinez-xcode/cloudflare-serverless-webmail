@@ -14,7 +14,7 @@
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
     <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261214d" defer></script>
+    <script src="/app.js?v=20261214e" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -45,11 +45,17 @@
             <h1 id="auth-title" tabindex="-1">Iniciar sesión</h1>
           </div>
         </header>
-        <p class="auth-intro" id="auth-intro">Usa el usuario o correo asociado a tu cuenta de acceso.</p>
+        <p class="auth-intro" id="auth-intro">Escribe tu usuario o correo completo. Para entrar con la parte anterior a @, elige el dominio de tu cuenta.</p>
         <p class="form-error auth-message" id="auth-message" role="alert" hidden></p>
 
         <a class="primary-button auth-submit" id="sso-login" href="/api/auth/oidc/start" hidden>Continuar con Relnets SSO</a>
         <form class="auth-form" id="login-form">
+          <label class="auth-field" for="login-domain" hidden>
+            <span>Dominio de acceso</span>
+            <select id="login-domain" name="domain">
+              <option value="">Usuario o correo completo</option>
+            </select>
+          </label>
           <label class="auth-field" for="login-identifier">
             <span>Correo o usuario</span>
             <input id="login-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="usuario o correo@dominio" required>
@@ -101,6 +107,12 @@
         </form>
 
         <form class="auth-form" id="recovery-form" hidden>
+          <label class="auth-field" for="recovery-domain" hidden>
+            <span>Dominio de acceso</span>
+            <select id="recovery-domain" name="domain">
+              <option value="">Usuario o correo completo</option>
+            </select>
+          </label>
           <label class="auth-field" for="recovery-identifier">
             <span>Correo o usuario</span>
             <input id="recovery-identifier" type="text" autocomplete="username" autocapitalize="none" required>

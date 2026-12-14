@@ -28,6 +28,13 @@ export async function testProtection(browser, origin, owner, previousSession, st
   async function startLogin() {
     await page.context().clearCookies();
     await page.goto(base + "/", {waitUntil:"networkidle"});
+    await page.selectOption("#login-domain", "mailbox.test");
+    await page.fill("#login-identifier",owner.identifier);
+    await page.click("#show-recovery");
+    assert.equal(await page.inputValue("#recovery-domain"), "mailbox.test");
+    assert.equal(await page.inputValue("#recovery-identifier"), owner.identifier);
+    await page.click("#auth-back-login");
+    await page.selectOption("#login-domain", "mailbox.test");
     await page.fill("#login-identifier",owner.identifier);
     await page.fill("#login-password",owner.password);
     await page.click("#login-submit");

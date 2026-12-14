@@ -1,3 +1,4 @@
+import { accountSessions } from "./account-sessions";
 import { storeInboundMessage } from "./inbound";
 import { privacyPreferences } from "./privacy";
 import {
@@ -157,6 +158,10 @@ async function handleFetch(
 
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       await requireCsrf(request, principal);
+    }
+
+    if (url.pathname === "/api/account/sessions") {
+      return accountSessions(request, env, principal);
     }
 
     if (url.pathname === "/api/preferences/privacy") {

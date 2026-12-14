@@ -85,6 +85,6 @@ export async function retryQuarantine(env:Env){
   if (!object) {await defer();return;}
   if (object.size!==row.byte_size) {await object.body.cancel();await defer();return;}
   const bytes=await object.arrayBuffer();
-  if (bytes.byteLength!==row.byte_size||await attachmentDigest(bytes)!==row.digest||contentBlock(row.filename,row.mime_type,new Uint8Array(bytes.subarray(0,16)))) {await defer();return;}
+  if (bytes.byteLength!==row.byte_size||await attachmentDigest(bytes)!==row.digest||contentBlock(row.filename,row.mime_type,new Uint8Array(bytes,0,Math.min(bytes.byteLength,16)))) {await defer();return;}
   await checkQuarantinedAttachment(env,row.attachment_id,bytes);
 }

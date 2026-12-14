@@ -24,3 +24,27 @@ Pendientes E2E autenticado, Safari, Android físico, accesibilidad, plantillas e
 | Chromium en 390 y 1280 px | Dos imágenes decodificadas con un solo GET simulado. Sin tráfico externo. Se excluyeron CID ausentes, ambiguos, mal codificados y sobredimensionados | Red interceptada. La prueba de navegador es independiente del ensayo MIME. |
 | npm run test:staging | Migraciones en dos estados nuevos. Copia dañada rechazada. Dos filas y tres objetos verificados, incluidas referencias y metadatos. Sesión anónima denegada en tres rutas. Login visible y scripts cargados en ambas anchuras | Solo simulación local de un mensaje. Sin validación del respaldo de producción. |
 | typecheck, check:ui, check:secrets, deploy:dry-run | Correctos. Worker 241.68 KiB, gzip 55.07 KiB | Incremento de 0.65 KiB gzip frente a la primera entrega. No mide consumo en producción. |
+
+## Tercera entrega · adjuntos
+
+- La combinación local inicial de 46670b4 con 7731eb3, sin fusionar ramas, pasó 48 pruebas, TypeScript, Chromium a 390 y 1280 px, staging, recuperación sintética y dry-run. OIDC usó respuestas simuladas.
+- 6cf09d2 por separado pasó 48 pruebas, incluidas seis nuevas de metadatos, firmas, contenedores, continuidad del flujo binario, rechazo sin borrar R2 y bloqueo anterior a la creación del envío. También pasaron typecheck, check:ui, check:secrets y dry-run (246.30 KiB, gzip 56.72 KiB).
+- Chromium local verificó tarjeta bloqueada, negativa del servidor, cancelación por extensión y descarga íntegra con un servicio simulado. Al ampliar el caso de contenedor sin extensión hubo un timeout local en la navegación inicial. Consultar la ejecución de CI del último SHA para el resultado completo. El navegador no envió correo.
+
+### Validación posterior al cambio de adjuntos
+
+[CI de b64e939](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49167147523) aprobó los pasos completos, incluido el reconocimiento de un comprimido sin extensión en staging. La copia combinada del código 6cf09d2 con 7731eb3 del PR 25 agotó el tiempo de arranque de cuatro procesos locales en paralelo. Al repetir con npm test -- --maxWorkers=1 pasaron 54/54 pruebas de nueve archivos. También pasaron TypeScript, check:ui, test-reader.mjs y test:staging a 390 y 1280 px, recuperación sintética y deploy:dry-run de la combinación (263.20 KiB, gzip 61.09 KiB).
+
+Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731eb3 y exportarlo con git archive en un directorio nuevo, sin credenciales. Usar las dependencias del lockfile y las pruebas de DEPLOYMENT.md en modo local. No se probaron el proveedor OIDC real ni el envío a terceros. La compatibilidad verificada solo cubre estos commits.
+
+## Cuarta entrega · perfiles de privacidad
+
+| Control | Resultado | Alcance |
+| --- | --- | --- |
+| Rama ef3dc7b | 51/51 en ocho archivos con npm test -- --maxWorkers=1 | Credenciales sintéticas, dos cuentas incluyendo administrador, persistencia, CSRF y origen, límites, restaurar, rechazo de revisión obsoleta y campos extra. |
+| UI 390 y 1280 px | Correcta | En staging local se usa el HTML y CSS de la aplicación con respuestas de cuenta simuladas. Apertura y cierre con Escape, elección, guardado, restauración, fallo temporal con texto primero y conflicto 409. |
+| Privacidad del lector | Correcta | Dominio omitido excluido del documento y de la CSP, un solo destino permitido tras aceptación, enlace original conservado, opción sin parámetros restringida y sandbox intacto en los tres perfiles. Red interceptada. |
+| Staging y recuperación | Correctos | D1 y R2 simulados. El bloqueo de service workers inyectado por Playwright provocaba errores en el iframe. Se verificó la ausencia de registros en el contexto limpio sin cambiar los permisos del iframe. Se corrigió la codificación UTF-8 de la página sintética. |
+| TypeScript, check:ui, check:secrets y dry-run | Correctos | Worker 248.84 KiB y gzip 57.45 KiB. Incremento de 0.73 KiB gzip desde la entrega anterior. |
+| Combinación aislada ef3dc7b y 7731eb3 | 57/57 en nueve archivos, TypeScript, lector, staging y dry-run correctos | Bundle 265.74 KiB, gzip 61.82 KiB. Sin merge ni OIDC real. |
+| Orden SQL | Correcto | SQLite local en memoria con 0001 a 0006 más 0007 y 0008 en ambos órdenes. integrity_check correcto y foreign_key_check sin errores. No valida una migración remota. |

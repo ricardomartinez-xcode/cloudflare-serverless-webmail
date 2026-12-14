@@ -137,24 +137,30 @@ window.mailReader = (() => {
         node.setAttribute("src", src);
       } else if (/^cid:/i.test(src) && embedded.reserve(node, src)) {
         continue;
-      } else if (url && !invisible.has(node) && remote.length < 40 &&
+      } else if (url && /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) &&
+          !invisible.has(node) && remote.length < 40 &&
           !/(?:openpixel|track(?:ing)?[./_-]|pixel[./_-]|\/open[./?]|list-manage\.com\/track)/i.test(url.href)) {
-        remote.push([node, url.href]);
+        remote.push([node, url]);
       } else {
         node.replaceWith(node.alt || "[Imagen bloqueada]");
         blocked++;
       }
     }
-    function documentFor(permitImages) {
-      if (permitImages) for (const [node, url] of remote) node.setAttribute("src", url);
+    const hosts = [...new Set(remote.map(([, url]) => url.hostname))];
+    function documentFor(approved) {
+      // Derive CSP sources only from the validated hosts in this message.
+      const allowed = hosts.filter(host => approved && approved.has(host));
+      for (const [node, url] of remote) {
+        if (allowed.includes(url.hostname)) node.setAttribute("src", url.href);
+      }
       const markup = root.innerHTML;
       for (const [node] of remote) node.removeAttribute("src");
       return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
-        "default-src 'none'; img-src data:" + (permitImages ? " https:" : "") +
+        "default-src 'none'; img-src data:" + allowed.map(host => " https://" + host).join("") +
         "; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'" +
         '"><meta name="referrer" content="no-referrer"><body>' + markup;
     }
-    return { links, forms, mismatch, blocked, embedded, images: remote.length, documentFor };
+    return { links, forms, mismatch, blocked, embedded, hosts, images: remote.length, documentFor };
   }
 
   // Heuristic points, not a probability or an authentication verdict.
@@ -195,29 +201,71 @@ window.mailReader = (() => {
     body.prepend(note);
   }
 
-  function mount(body, frame, html, message = {}) {
+  // Offer a separate destination only for a public root URL with an
+  // exclusively advertising query. Never rewrite the original URL.
+  function withoutCampaign(url) {
+    if (url.pathname !== "/" || url.hash || !url.search) return null;
+    const parameters = [...url.searchParams.keys()];
+    if (!parameters.length || !parameters.every(key =>
+      /^(utm_(source|medium|campaign|term|content|id)|gclid|fbclid)$/i.test(key))) return null;
+    return url.origin + "/";
+  }
+
+  function mount(body, frame, html, message = {}, profile = "balanced") {
     const reader = prepare(html, message);
     frame.setAttribute("sandbox", "");
-    frame.srcdoc = reader.documentFor(false);
     const controls = document.createElement("div");
     controls.className = "reader-controls";
     if (reader.forms) controls.append("Formulario desactivado. No introduzcas datos personales. ");
     if (reader.blocked) controls.append("Elementos bloqueados: " + reader.blocked + ". ");
+    const approved = new Set(reader.hosts);
     let externalButton;
+    let loadingEmbedded = reader.embedded.count > 0;
     if (reader.images) {
       const button = document.createElement("button");
       externalButton = button;
       button.type = "button";
       button.className = "secondary-button";
+      const selector = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Elegir dominios de imágenes (" + approved.size + ")";
+      selector.append(summary);
+      if (approved.size > 1) {
+        for (const host of reader.hosts) {
+          const label = document.createElement("label");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = true;
+          box.onchange = () => {
+            if (box.checked) approved.add(host);
+            else approved.delete(host);
+            button.disabled = !approved.size || loadingEmbedded;
+          };
+          label.append(box, " " + host);
+          selector.append(label);
+        }
+        controls.append(selector);
+      }
       button.textContent = "Cargar imágenes externas (" + reader.images + ")";
       button.onclick = () => {
-        if (!confirm("La carga directa puede revelar tu IP y confirmar que abriste este correo. ¿Continuar solo para este mensaje?")) return;
-        frame.srcdoc = reader.documentFor(true);
-        button.replaceWith("Imágenes externas autorizadas para esta vista.");
+        if (!approved.size || loadingEmbedded) return;
+        if (!confirm("La carga directa puede revelar tu IP y confirmar que abriste este correo. " +
+          "Dominios elegidos para esta vista (" + approved.size + ")\n" + [...approved].join("\n") +
+          "\n¿Continuar?")) return;
+        frame.srcdoc = reader.documentFor(approved);
+        selector.remove();
+        button.replaceWith("Dominios autorizados para esta vista (" + approved.size + ").");
       };
       controls.append(button);
     }
-    if (reader.embedded.count) {
+    let started = false;
+    reader.setVisible = visible => {
+      frame.hidden = !visible;
+      controls.hidden = !visible;
+      if (!visible || started) return;
+      started = true;
+      frame.srcdoc = reader.documentFor(false);
+      if (!reader.embedded.count) return;
       const status = document.createElement("span");
       status.setAttribute("role", "status");
       status.textContent = "Cargando imágenes adjuntas…";
@@ -227,9 +275,11 @@ window.mailReader = (() => {
       reader.embedded.load().then(failed => {
         frame.srcdoc = reader.documentFor(false);
         status.textContent = failed ? "Imágenes adjuntas no disponibles: " + failed + ". " : "";
-        if (externalButton) externalButton.disabled = false;
+        loadingEmbedded = false;
+        if (externalButton) externalButton.disabled = !approved.size;
       });
-    }
+    };
+    reader.setVisible(profile !== "maximum");
     if (reader.links.length) {
       const list = document.createElement("details");
       const summary = document.createElement("summary");
@@ -243,7 +293,21 @@ window.mailReader = (() => {
         link.onclick = () => {
           if (confirm("Destino externo: " + url.hostname + "\nPuede redirigirte a otro sitio. ¿Abrir?")) window.open(url.href, "_blank", "noopener,noreferrer");
         };
-        list.append(link, document.createElement("br"));
+        list.append(link);
+        const cleaned = profile === "compatibility" ? null : withoutCampaign(url);
+        if (cleaned) {
+          const alternative = document.createElement("button");
+          alternative.type = "button";
+          alternative.className = "secondary-button";
+          alternative.textContent = "Abrir sin parámetros publicitarios";
+          alternative.onclick = () => {
+            if (confirm("Se abrirá " + cleaned + " sin parámetros. ¿Continuar?")) {
+              window.open(cleaned, "_blank", "noopener,noreferrer");
+            }
+          };
+          list.append(alternative);
+        }
+        list.append(document.createElement("br"));
       });
       controls.append(list);
     }

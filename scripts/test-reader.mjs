@@ -12,7 +12,7 @@ try {
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
       if (url.host === "reader.test" && url.pathname === "/") {
-        return route.fulfill({contentType:"text/html", headers:{"content-security-policy":csp},
+        return route.fulfill({contentType:"text/html; charset=utf-8", headers:{"content-security-policy":csp},
           body:'<script src="/purify.min.js"></script><script src="/reader.js"></script><main></main>'});
       }
       if (url.host === "reader.test" && ["/reader.js","/purify.min.js"].includes(url.pathname)) {
@@ -88,6 +88,61 @@ try {
     assert.deepEqual(local, ["GET"]);
     assert.deepEqual(requests, []);
     assert.equal(await page.locator(".reader-controls > button").isEnabled(), true);
+    for (const profile of ["maximum","balanced","compatibility"]) {
+      const options = await page.evaluate(profile => {
+        const body = document.querySelector("main");
+        body.replaceChildren();
+        const frame = document.createElement("iframe");
+        const result = window.mailReader.mount(body, frame, `
+          <a href="https://news.test/?utm_source=mail&amp;utm_campaign=launch">News</a>
+          <a href="https://news.test/?utm_source=mail&amp;sig=a%2Bb">Signed</a>
+          <a href="https://news.test/login?utm_source=mail">Path</a>
+          <a href="https://news.test/?utm_source=mail#token">Fragment</a>
+          <img src="https://assets.test/news.png"><script>void 0</script>`, {}, profile);
+        body.append(frame);
+        const initial = frame.hasAttribute("srcdoc");
+        result.setVisible(true);
+        return {initial, sandbox:frame.getAttribute("sandbox"), urls:result.links.map(u => u.href)};
+      },profile);
+      assert.equal(options.initial, profile !== "maximum");
+      assert.equal(options.sandbox,"");
+      assert.equal(options.urls[1], "https://news.test/?utm_source=mail&sig=a%2Bb");
+      await page.locator("summary").click();
+      const clean = page.getByRole("button",{name:"Abrir sin parámetros publicitarios"});
+      assert.equal(await clean.count(),profile === "compatibility" ? 0 : 1);
+      if (profile !== "compatibility") {
+        page.once("dialog",d => d.accept());
+        await clean.click();
+        assert.equal(await page.evaluate(() => window.opened),"https://news.test/");
+      }
+      page.once("dialog",d => d.accept());
+      await page.locator("details button").first().click();
+      assert.equal(await page.evaluate(() => window.opened),"https://news.test/?utm_source=mail&utm_campaign=launch");
+      assert.deepEqual(requests,[]);
+    }
+    await page.evaluate(() => {
+      const body = document.querySelector("main");
+      body.replaceChildren();
+      const frame = document.createElement("iframe");
+      window.mailReader.mount(body, frame, `
+        <img src="https://allowed.test/logo.png">
+        <img src="https://skipped.test/header.png">
+        <img src="https://tracker.test/pixel.gif">`);
+      body.append(frame);
+    });
+    await page.locator("summary").click();
+    assert.equal(await page.getByRole("checkbox").count(), 2);
+    await page.getByLabel("skipped.test").uncheck();
+    await page.getByLabel("allowed.test").uncheck();
+    assert.ok(await page.locator(".reader-controls > button").isDisabled());
+    await page.getByLabel("allowed.test").check();
+    page.once("dialog",d => d.accept());
+    await Promise.all([page.waitForEvent("requestfailed",{predicate: req => req.url() === "https://allowed.test/logo.png",timeout:12000}),
+      page.locator(".reader-controls > button").click()]);
+    const markup = await page.locator("iframe").getAttribute("srcdoc");
+    assert.match(markup, /img-src data: https:\/\/allowed\.test;/);
+    assert.doesNotMatch(markup, /skipped\.test|tracker\.test/);
+    assert.deepEqual(requests,["https://allowed.test/logo.png"]);
     console.log(width, "OK");
     await page.close();
   }

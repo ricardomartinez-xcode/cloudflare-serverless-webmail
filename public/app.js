@@ -384,10 +384,15 @@
     state.session = null;
     state.csrfToken = null;
     state.activeMailboxId = null;
+    state.selectedMessage = null;
+    state.selectedId = null;
+    state.messages = [];
+    elements.readerContent.replaceChildren();
+    elements.list.replaceChildren();
     state.section = "mail";
     if (state.listController) state.listController.abort();
     if (state.readerController) state.readerController.abort();
-    for (const dialog of [elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
+    for (const dialog of [privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
@@ -975,23 +980,25 @@
     body.append(pre);
     let reader;
     if (message.hasHtml && message.html) {
-      pre.hidden = true;
+      const profile = state.session?.privacy?.profile || "maximum";
+      pre.hidden = profile !== "maximum";
       const htmlToggle = createElement("button", "secondary-button html-toggle", "Ver versión de texto");
       htmlToggle.type = "button";
       const frame = createElement("iframe", "message-html-frame");
       frame.title = "Versión HTML aislada del mensaje";
-      frame.hidden = false;
+      frame.hidden = !pre.hidden;
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
       try {
-        reader = window.mailReader.mount(body, frame, message.html, message);
+        reader = window.mailReader.mount(body, frame, message.html, message, profile);
       } catch {
         pre.hidden = false;
         body.prepend(createElement("p", "field-help", "Vista HTML no disponible. Se muestra solo texto."));
       }
-      if (pre.hidden) {
+      if (reader) {
+        if (frame.hidden) htmlToggle.textContent = "Ver versión HTML segura";
         htmlToggle.addEventListener("click", () => {
-          frame.hidden = !frame.hidden;
+          reader.setVisible(frame.hidden);
           pre.hidden = !frame.hidden;
           htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
         });
@@ -1014,18 +1021,9 @@
         if (!id) continue;
         const name = String(rawAttachment.filename || rawAttachment.name || "archivo");
         const size = Number(rawAttachment.byteSize ?? rawAttachment.byte_size ?? rawAttachment.size) || 0;
-        const link = createElement("a", "attachment-link");
-        link.href = `/api/attachments/${encodeURIComponent(id)}`;
-        link.download = name;
-        const icon = createElement("span", "attachment-icon");
-        icon.append(createIcon("download"));
-        const copy = createElement("span", "attachment-copy");
-        append(copy,
-          createElement("span", "attachment-name", name),
-          createElement("span", "attachment-meta", size ? `${formatBytes(size)} · Descargar · Sin análisis antivirus` : "Descargar · Sin análisis antivirus")
-        );
-        append(link, icon, copy);
-        grid.append(link);
+        grid.append(window.mailAttachments.card({
+          id, name, size, blockedReason: rawAttachment.blockedReason
+        }, createIcon("download"), formatBytes));
       }
       append(section, heading, grid);
       article.append(section);
@@ -1082,6 +1080,7 @@
           // Reading still succeeds if the optional read-state update does not.
         }
       }
+      if (controller.signal.aborted || state.selectedId !== id) return;
       updateCardSelection();
       if (card && listMessage) updateMessageCardAccessibility(card, listMessage, true);
       renderReader(message);
@@ -1413,6 +1412,7 @@
   }
 
   function handleGlobalKeys(event) {
+    if (privacyDialog.open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1481,6 +1481,91 @@
     }
   }
 
+  const privacyDialog = byId("privacy-dialog");
+  const privacyForm = byId("privacy-form");
+  const privacyPath = "/api/preferences/privacy";
+  let privacyRead = 0;
+  let savingPrivacy = false;
+
+  function privacyBusy(busy) {
+    byId("privacy-choices").disabled = busy;
+    byId("privacy-save").disabled = busy;
+    byId("privacy-reset").disabled = busy;
+  }
+
+  function applyPrivacy(session, settings) {
+    if (session !== state.session) return;
+    const previous = session.privacy?.profile || "maximum";
+    session.privacy = settings;
+    if (previous !== (settings?.profile || "maximum") && state.selectedMessage) {
+      renderReader(state.selectedMessage);
+    }
+  }
+
+  async function refreshPrivacy(session) {
+    const current = ++privacyRead;
+    try {
+      const settings = await apiFetch(privacyPath, {signal: AbortSignal.timeout(5000)});
+      if (current !== privacyRead || session !== state.session) return;
+      if (!["balanced","maximum","compatibility"].includes(settings?.profile) ||
+          !Number.isSafeInteger(settings.revision)) throw new Error();
+      applyPrivacy(session, settings);
+      privacyForm.elements.profile.value = settings.profile;
+      privacyBusy(false);
+      byId("privacy-status").textContent = "";
+    } catch {
+      if (current !== privacyRead || session !== state.session) return;
+      applyPrivacy(session, null);
+      privacyBusy(true);
+      privacyForm.reset();
+      byId("privacy-status").textContent = "No se pudo leer tu perfil. Usamos protección máxima hasta volver a consultarlo.";
+    }
+  }
+
+  byId("privacy-button").addEventListener("click", () => {
+    if (!state.session) return;
+    privacyBusy(true);
+    privacyForm.reset();
+    byId("privacy-status").textContent = "Consultando preferencias…";
+    privacyDialog.showModal();
+    refreshPrivacy(state.session);
+  });
+  byId("privacy-close").addEventListener("click", () => privacyDialog.close());
+  privacyDialog.addEventListener("cancel", event => {
+    if (savingPrivacy) event.preventDefault();
+  });
+  byId("privacy-reset").addEventListener("click", () => {
+    privacyForm.elements.profile.value = "balanced";
+    byId("privacy-status").textContent = "Pulsa Guardar para aplicar el perfil recomendado.";
+  });
+  privacyForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const session = state.session;
+    if (savingPrivacy || !session?.privacy || byId("privacy-save").disabled) return;
+    const profile = privacyForm.elements.profile.value;
+    savingPrivacy = true;
+    privacyBusy(true);
+    byId("privacy-close").disabled = true;
+    byId("privacy-status").textContent = "Guardando…";
+    try {
+      const settings = await apiFetch(privacyPath, {
+        method: "PUT", body: JSON.stringify({profile, revision: session.privacy.revision}),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (session !== state.session) return;
+      applyPrivacy(session, settings);
+      privacyDialog.close();
+      showToast("Perfil de privacidad guardado.");
+    } catch (error) {
+      if (session !== state.session) return;
+      byId("privacy-status").textContent = friendlyError(error, "No se pudo confirmar el cambio. Vuelve a abrir el panel.");
+      if (error.status !== 409) privacyBusy(false);
+    } finally {
+      savingPrivacy = false;
+      byId("privacy-close").disabled = false;
+    }
+  });
+
   async function loadSession() {
     try {
       const session = await apiFetch("/api/auth/session");
@@ -1504,6 +1589,7 @@
       state.counts = { inbox: null, sent: null, trash: null, spam: null };
       renderCounts();
       showReaderPlaceholder();
+      refreshPrivacy(state.session);
       await loadMessages();
       refreshCounts();
     } catch (error) {

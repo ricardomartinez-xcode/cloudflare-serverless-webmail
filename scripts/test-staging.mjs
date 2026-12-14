@@ -1,3 +1,4 @@
+import { verifyPrivacyPanel } from "./test-privacy-ui.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -30,14 +31,14 @@ try {
   const health = await fetch(origin + "/health");
   assert.equal(health.status, 200);
   assert.deepEqual((await health.json()).mailDomains, ["mailbox.test"]);
-  for (const path of ["/api/messages", "/api/messages/abc/inline/def", "/api/attachments/abc"]) {
+  for (const path of ["/api/preferences/privacy", "/api/messages", "/api/messages/abc/inline/def", "/api/attachments/abc"]) {
     const response = await fetch(origin + path);
     assert.equal(response.status, 401, path);
     assert.match(response.headers.get("cache-control"), /no-store/);
   }
   browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   for (const width of [390, 1280]) {
-    const page = await browser.newPage({viewport:{width,height:844}, serviceWorkers:"block"});
+    const page = await browser.newPage({viewport:{width,height:844}});
     const errors = [];
     page.on("pageerror", err => errors.push(err.name));
     await page.route("**/*", route => {
@@ -50,6 +51,39 @@ try {
     assert.match(response.headers()["content-security-policy"], /object-src 'none'/);
     await page.locator("#login-identifier").waitFor({timeout:8000});
     assert.ok(await page.evaluate(() => window.DOMPurify?.isSupported && typeof window.mailReader?.mount === "function"));
+    await verifyPrivacyPanel(page, origin, width);
+    const requested = [];
+    await page.route(origin + "/api/attachments/*", route => {
+      const id = route.request().url().split("/").pop();
+      requested.push(id);
+      if (id === "packed") return route.fulfill({contentType:"application/octet-stream",
+        headers:{"x-attachment-container":"archive"},body:"demo"});
+      if (id === "bad") return route.fulfill({status:415,json:{code:"attachment_blocked",error:"Tipo incoherente"}});
+      return route.fulfill({contentType:"application/octet-stream",body:"demo"});
+    });
+    await page.evaluate(() => {
+      const cards = document.createElement("section");
+      for (const [id, name, blockedReason] of [
+        ["blocked","document.pdf.exe","Doble extensión"], ["bad","image.png"], ["archive","file.zip"], ["ok","document.txt"], ["packed","other.bin"]
+      ]) {
+        cards.append(window.mailAttachments.card({id,name,blockedReason,size:4},document.createElement("span"),String));
+      }
+      document.body.replaceChildren(cards);
+    });
+    const cards = page.locator(".attachment-link");
+    assert.equal(await cards.nth(0).isDisabled(), true);
+    await cards.nth(2).click(); // dismiss archive prompt
+    assert.deepEqual(requested, []);
+    await cards.nth(1).click();
+    await page.getByText(/Tipo incoherente/).waitFor({timeout:5000});
+    assert.equal(await cards.nth(1).isDisabled(), true);
+    const [download] = await Promise.all([page.waitForEvent("download",{timeout:8000}),cards.nth(3).click()]);
+    assert.equal(download.suggestedFilename(), "document.txt");
+    assert.equal(readFileSync(await download.path(),"utf8"), "demo");
+    await cards.nth(4).click();
+    await page.getByText(/Descarga cancelada/).waitFor({timeout:5000});
+    assert.deepEqual(requested, ["bad","ok","packed"]);
+    assert.equal(page.context().serviceWorkers().length, 0);
     assert.deepEqual(errors, []);
     await page.close();
   }

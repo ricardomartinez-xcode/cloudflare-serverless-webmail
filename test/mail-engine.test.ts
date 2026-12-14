@@ -19,8 +19,9 @@ describe("private scanner gate",()=>{
     const sha=await digest();
     const fetcher=(async(url,init)=>{
       expect(url).toBe("https://mail-engine.relnets.com/v1/scan");
-      expect(init?.redirect).toBe("error");
+      expect(init?.redirect).toBe("manual");
       expect(init?.body).toBe(bytes);
+      expect(new Request(url,init).redirect).toBe("manual");
       return reply({verdict:"clean",sha256:sha});
     }) as typeof fetch;
     expect(await verifyAttachmentScan(env,bytes,fetcher)).toBeNull();
@@ -28,6 +29,18 @@ describe("private scanner gate",()=>{
       expect((await verifyAttachmentScan(env,bytes,(async()=>reply(v)) as typeof fetch))?.status).toBe(503);
     }
     expect((await verifyAttachmentScan(env,bytes,(async()=>reply({verdict:"infected",sha256:sha})) as typeof fetch))?.status).toBe(415);
+  });
+  it("does not follow redirects or release bytes when the origin redirects",async()=>{
+    let requests=0;
+    const mock=(async(url,init)=>{
+      requests++;
+      expect(new Request(url,init).redirect).toBe("manual");
+      return new Response(null,{status:302,headers:{Location:"https://untrusted.example.test/"}});
+    }) as typeof fetch;
+    expect((await verifyAttachmentScan(env,bytes,mock))?.status).toBe(503);
+    const health=await probeMailEngine(env,mock);
+    expect(health).toEqual({ok:false,health_status:302,clean_status:0,infected_status:0});
+    expect(requests).toBe(2);
   });
   it("retains attachments after transport error or untrusted response",async()=>{
     for(const response of [reply({verdict:"clean"},503),new Response("bad"),reply({x:"x".repeat(4096)})]) {

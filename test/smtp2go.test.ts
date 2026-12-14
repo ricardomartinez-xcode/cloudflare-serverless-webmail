@@ -26,7 +26,7 @@ describe("SMTP2GO transport, no live requests", () => {
     await expect(sendSmtp2go(configured, message, mock as typeof fetch)).resolves.toEqual({messageId: "test-id"});
     const [url, init] = mock.mock.calls[0];
     expect(url).toBe("https://api.smtp2go.com/v3/email/send");
-    expect(init.redirect).toBe("error");
+    expect(init.redirect).toBe("manual");
     expect(init.headers["X-Smtp2go-Api-Key"]).toBe("synthetic-test-only");
     expect(JSON.parse(init.body)).toMatchObject({
       sender: message.from, to: message.to, cc: message.cc, bcc: message.bcc,
@@ -88,11 +88,21 @@ describe("SMTP2GO transport, no live requests", () => {
 
 import { smtp2goCycle } from "../src/smtp2go";
 describe("SMTP2GO live-quota response validation without sending",()=>{
+  it("constructs real runtime requests and rejects redirects without following",async()=>{
+    const mock=vi.fn(async(url,init)=>{
+      expect(new Request(url,init).redirect).toBe("manual");
+      return new Response(null,{status:307,headers:{Location:"https://untrusted.example.test/"}});
+    });
+    expect(await smtp2goCycle(configured,mock as typeof fetch)).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(1);
+    await expect(sendSmtp2go(configured,message,mock as typeof fetch)).rejects.toThrow("smtp2go_response_unconfirmed");
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
   it("accepts only the expected free-plan counter",async()=>{
     const mock=vi.fn().mockResolvedValue(Response.json({data:{cycle_max:1000,cycle_used:100,cycle_remaining:900}}));
     expect(await smtp2goCycle(configured,mock as typeof fetch)).toEqual({used:100,remaining:900,maximum:1000});
     expect(mock.mock.calls[0][0]).toBe("https://api.smtp2go.com/v3/stats/email_cycle");
-    expect(mock.mock.calls[0][1].redirect).toBe("error");
+    expect(mock.mock.calls[0][1].redirect).toBe("manual");
     for(const data of [{cycle_max:10000,cycle_used:0,cycle_remaining:10000},{cycle_max:1000,cycle_used:1,cycle_remaining:1000},{cycle_max:1000,cycle_used:-1,cycle_remaining:1001}]){
       expect(await smtp2goCycle(configured,async()=>Response.json({data}))).toBeNull();
     }

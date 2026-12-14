@@ -129,7 +129,7 @@ async function verifyIdToken(idToken: string, c: NonNullable<ReturnType<typeof c
   if (claims.email_verified !== true || typeof claims.email !== "string") {
     throw new HttpError(403, "Verified email required", "oidc_email_unverified");
   }
-  const response = await fetch(c.issuer + "/protocol/openid-connect/certs", { redirect: "error" });
+  const response = await fetch(c.issuer + "/protocol/openid-connect/certs", { redirect: "manual" });
   if (!response.ok) throw new HttpError(503, "Identity provider unavailable", "oidc_provider_unavailable");
   const keySet = await response.json<{ keys: (JsonWebKey & { kid?: string; use?: string; alg?: string })[] }>();
   const signingKey = keySet.keys.find((key) => key.kid === header.kid &&
@@ -194,7 +194,7 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: credentials,
-    redirect: "error"
+    redirect: "manual"
   });
   if (!exchange.ok) throw new HttpError(401, "SSO code rejected", "oidc_code_rejected");
   const token = await exchange.json<{ id_token?: string; token_type?: string }>();

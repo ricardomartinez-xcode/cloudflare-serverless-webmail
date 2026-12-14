@@ -33,7 +33,7 @@ describe("Cloudflare Email Routing client", () => {
       enabled: true,
       source: "api"
     });
-    expect(init.redirect).toBe("error");
+    expect(init.redirect).toBe("manual");
   });
 
   it("reuses an existing compatible rule without creating a duplicate", async () => {
@@ -68,6 +68,14 @@ describe("Cloudflare Email Routing client", () => {
     });
   });
 
+  it("does not follow an API redirect in the pinned Worker runtime",async()=>{
+    const fetcher=vi.fn(async(url,init)=>{
+      expect(new Request(url,init).redirect).toBe("manual");
+      return new Response(null,{status:302,headers:{Location:"https://untrusted.example.test/"}});
+    });
+    await expect(new CloudflareEmailRoutingClient(env,fetcher).listRules()).rejects.toBeInstanceOf(EmailRoutingError);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("does not leak the API token through sanitized failures", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({
       success: false,

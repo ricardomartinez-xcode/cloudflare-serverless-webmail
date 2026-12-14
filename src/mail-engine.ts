@@ -28,7 +28,8 @@ async function callOrigin(env: Env, path: "/v1/health"|"/v1/scan", bytes: ArrayB
   if (!configured(env)) return {status:0};
   try {
     const result = await fetcher(ORIGIN+path,{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(40_000),
+      // Do not follow redirects or forward private credentials to another host.
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(40_000),
       headers:{
         "Authorization":"Bearer "+env.MAIL_ENGINE_TOKEN,
         "CF-Access-Client-Id":env.MAIL_ENGINE_ACCESS_CLIENT_ID!,

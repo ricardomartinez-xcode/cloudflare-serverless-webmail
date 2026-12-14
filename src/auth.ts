@@ -376,7 +376,7 @@ async function verifyTurnstile(request: Request, env: Env, token: unknown): Prom
       method: "POST",
       body,
       signal: controller.signal,
-      redirect: "error"
+      redirect: "manual"
     });
     if (!response.ok) return false;
     const result = await response.json<{ success?: boolean; action?: string }>();

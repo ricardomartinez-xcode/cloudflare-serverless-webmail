@@ -13,10 +13,16 @@ export async function verifyPrivacyPanel(page, origin, width) {
   };
   let role = "owner";
   await page.route(origin + "/api/auth/session", route => route.fulfill({json:{
-    user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
+    summaries:true,user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
     mailboxes:[{id:"abc",address:"test@mailbox.test",role,status:"active"}]
   }}));
   await page.route(origin + "/api/messages?*", route => route.fulfill({json:{messages:[message],totalCount:1}}));
+  const summaryRequests = [];
+  await page.route(origin + "/api/messages/abc/summary",route=>{
+    const request=route.request();
+    summaryRequests.push([request.method(),request.headers()["x-csrf-token"],request.postDataJSON()]);
+    return route.fulfill({json:{summary:"Resumen sintético."}});
+  });
   await page.route(origin + "/api/messages/abc", route => route.fulfill({json:message}));
   await page.route(profileRoute, route => {
     const request = route.request();
@@ -97,6 +103,16 @@ export async function verifyPrivacyPanel(page, origin, width) {
   if (mobile) await page.locator("#sidebar-close").click();
   await page.locator(".message-card").first().click({timeout:5000});
   await page.locator(".message-body pre").waitFor({timeout:5000});
+  const summarize = page.getByRole("button",{name:"Resumir con Workers AI"});
+  await summarize.click({timeout:5000});
+  await page.click("#protect-cancel");
+  assert.deepEqual(summaryRequests,[]);
+  await summarize.click();
+  await page.click("#protect-ok");
+  await page.locator("#protect-result").waitFor({timeout:5000});
+  assert.equal(await page.textContent("#protect-result"),"Resumen sintético.");
+  assert.deepEqual(summaryRequests,[["POST","synthetic",{consent:true}]]);
+  await page.click("#protect-cancel");
   assert.equal(await page.locator(".message-html-frame").getAttribute("srcdoc"),null);
   const reply = page.getByRole("button",{name:"Responder",exact:true});
   let prompt;

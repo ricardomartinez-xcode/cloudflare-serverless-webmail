@@ -22,6 +22,8 @@ export interface MessageRow {
   is_read: number;
   is_deleted: number;
   is_spam: number;
+  is_archived: number;
+  is_starred: number;
   deleted_at: string | null;
   delivery_status: "received" | "pending" | "accepted" | "failed" | "unknown";
   delivery_error: string | null;

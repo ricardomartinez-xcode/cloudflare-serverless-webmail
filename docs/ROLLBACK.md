@@ -39,3 +39,11 @@ Si falla el código publicado, confirmar que la versión actual sigue siendo d96
 ## Esquema 0010
 
 Antes del primer registro de passkey se puede revertir el Worker conservando el esquema aditivo. Después, un Worker antiguo no puede emitir nuevas sesiones para cuentas inscritas porque el trigger requiere el factor verificado. Esto puede bloquear su acceso. Usar una compilación compatible con MFA que mantenga autenticación y rescate y que desactive solo la función afectada. Nunca eliminar el trigger, borrar factores ni restaurar sesiones antiguas para recuperar disponibilidad. Si se retira la interfaz OpenPGP conservar la lectura y el descifrado de mensajes ya cifrados. Un rollback del Worker no recupera frases perdidas. No restaurar una instantánea de D1 sobre datos activos para revertir esta migración.
+
+## Corte anterior a 0010 · 14 diciembre 2026
+
+En el mismo bucket privado, el manifiesto incremental pre0010-5658b12e0958-manifest.json tiene SHA-256 `588bcbb40271e8ec85d89d2335154494a20241fe9cebc4eac6958cae3546a0a9`. Requiere conservar manifest.json y todos los ZIP del corte anterior. Verificar la huella de parent, los lotes y cada entrada. Usar la exportación pre0010-5658b12e0958-database.sql y su huella de files. No hubo diferencias de inventario. Se comprobó la lectura posterior al almacenamiento y la restauración SQLite en memoria con 0010. No reinstalar esa instantánea para deshacer un cambio de interfaz.
+
+Para incidentes de la versión 80a84a3f, c5edf59 tiene el mismo esquema, autenticación y OpenPGP sin asistente. Cuenta con CI aprobado y ensayo previo en staging. Recompilar en un checkout separado con el lockfile exacto. El dry-run de contingencia produjo SHA-256 `a157afa8fae0643ad3c88acf8ec834ddbf449d0e4b63cedb952096c0317cfe9a`. No existe un despliegue de producción de esa contingencia. Comprobar antes de publicar que los secretos de la última versión y los de la activa coinciden en nombres, y validar de nuevo la autenticación y el rescate. No usar eac69ae7 para cuentas con factor registrado.
+
+Para retirar 0011 una vez promovida, volver al Worker 80a84a3f tras verificar compatibilidad de configuración y conservar ambas columnas e índices. Las marcas quedan preservadas aunque el cliente anterior mostrará de nuevo los archivados en las carpetas originales.

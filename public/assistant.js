@@ -64,7 +64,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     input.focus();
   }
   function find(term) {
-    if (!term) return ask("¿Qué remitente, asunto o texto busco en esta carpeta?",find);
+    if (!term) return ask("¿Qué busco en esta carpeta? Puedes combinar de:, asunto:, con:adjuntos, es:no-leído y es:destacado.",find);
     clear();
     search(term);
   }
@@ -151,6 +151,13 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
   }
   function actions() {
     const list={read:"Marcar como leídos",unread:"Marcar como no leídos"};
+    if (!["trash","spam"].includes(state.folder)) {
+      const selection=state.messages.filter(m=>context.ids.includes(m.id));
+      if (selection.some(m=>!m.isArchived)) list.archive="Archivar";
+      if (selection.some(m=>m.isArchived)) list.unarchive="Desarchivar";
+      if (selection.some(m=>!m.isStarred)) list.star="Destacar";
+      if (selection.some(m=>m.isStarred)) list.unstar="Quitar estrella";
+    }
     if (state.folder==="inbox") list.spam="Mover a spam";
     if (state.folder==="spam") list.notspam="Quitar de spam";
     if (state.folder==="trash") list.restore="Restaurar";

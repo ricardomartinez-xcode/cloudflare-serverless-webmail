@@ -1,4 +1,5 @@
 """Private, bounded Mail Engine. No credential, URL or content logging."""
+import hashlib
 import hmac
 import http.client
 import io
@@ -9,6 +10,7 @@ import re
 import signal
 import socket
 import ssl
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
@@ -25,6 +27,8 @@ class Rejected(Exception):
     pass
 
 def public_ip(value):
+    if "%" in value:
+        raise Rejected("non_public_destination")
     ip = ipaddress.ip_address(value)
     # Do not accept mapped/translated addresses, scoped addresses, transition networks,
     # multicast, private, link-local, reserved or non-global addresses.
@@ -120,10 +124,44 @@ def fetch_image(url):
     finally:
         connection.close()
 
+def clamd_record(client):
+    reply=bytearray()
+    while len(reply)<2048:
+        chunk=client.recv(256)
+        if not chunk:
+            break
+        reply.extend(chunk)
+        if b"\0" in reply:
+            return bytes(reply) if reply.endswith(b"\0") and reply.count(b"\0")==1 else b""
+    return b""
+
+def scanner_version(path, now=None):
+    """Accept only a fresh database reported by the daemon, running with TZ=UTC."""
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(3)
+            client.connect(path)
+            client.sendall(b"zVERSION\0")
+            reply=clamd_record(client).decode("ascii")
+        match=re.fullmatch(r"ClamAV ([0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9.-]+)?)/([0-9]+)/(.+)\x00",reply)
+        if not match:
+            return None
+        # ctime day spacing varies. Interpret only the configured UTC daemon date.
+        stamp=datetime.strptime(match.group(3),"%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+        age=((now or datetime.now(timezone.utc))-stamp).total_seconds()
+        if not -300 <= age <= 48*3600:
+            return None
+        return match.group(1)+"/"+match.group(2)
+    except (OSError,ValueError,UnicodeError):
+        return None
+
 def scan_bytes(data, path=None):
     """Clamd UNIX socket INSTREAM. Unavailable never means clean."""
     path=path or os.environ.get("CLAMD_SOCKET")
-    if not path or not data or len(data)>MAX_SCAN:
+    if os.environ.get("CLAMD_POLICY_VERIFIED")!="true" or not path or not data or len(data)>MAX_SCAN:
+        return "unavailable"
+    before=scanner_version(path)
+    if not before:
         return "unavailable"
     try:
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
@@ -134,16 +172,11 @@ def scan_bytes(data, path=None):
                 block=data[start:start+65536]
                 client.sendall(len(block).to_bytes(4,"big")+block)
             client.sendall(b"\0\0\0\0")
-            reply=bytearray()
-            while len(reply)<2048 and b"\0" not in reply:
-                chunk=client.recv(256)
-                if not chunk:
-                    return "unavailable"
-                reply.extend(chunk)
-            if bytes(reply)==b"stream: OK\0":
-                return "clean"
-            if re.fullmatch(rb"stream: [^\x00\r\n]{1,512} FOUND\x00",bytes(reply)):
+            reply=clamd_record(client)
+            if re.fullmatch(rb"stream: [^\x00\r\n]{1,512} FOUND\x00",reply):
                 return "infected"
+            if reply==b"stream: OK\0" and scanner_version(path)==before:
+                return "clean"
     except OSError:
         pass
     return "unavailable"
@@ -177,6 +210,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def result(self,status,value):
         self.respond(status,json.dumps(value,separators=(",",":")).encode())
+    def handle_one_request(self):
+        # Also bound slow request lines and headers, not just the handler body.
+        signal.alarm(50)
+        try:
+            super().handle_one_request()
+        except Deadline:
+            self.close_connection=True
+        finally:
+            signal.alarm(0)
     def do_POST(self):
         # Overall deadline includes resolver, connection, headers and body.
         signal.alarm(45)
@@ -206,10 +248,10 @@ class Handler(BaseHTTPRequestHandler):
             if len(body)!=size:
                 raise Rejected("invalid_length")
             if self.path=="/v1/health":
-                return self.result(200,{"ok":True,"scannerConfigured":bool(os.environ.get("CLAMD_SOCKET"))})
+                return self.result(200,{"ok":True,"scannerConfigured":bool(os.environ.get("CLAMD_SOCKET")) and os.environ.get("CLAMD_POLICY_VERIFIED")=="true"})
             if self.path=="/v1/scan":
                 verdict=scan_bytes(body)
-                return self.result(503 if verdict=="unavailable" else 200,{"verdict":verdict})
+                return self.result(503 if verdict=="unavailable" else 200,{"verdict":verdict,"sha256":hashlib.sha256(body).hexdigest()})
             data=json.loads(body)
             if not isinstance(data,dict) or set(data)!={"url"}:
                 raise Rejected("invalid_request")

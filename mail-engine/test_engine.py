@@ -1,7 +1,10 @@
 import io
+import os
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch, MagicMock
 from PIL import Image
-from engine import Rejected, public_ip, resolve_url, rasterize, scan_bytes
+from engine import Rejected, public_ip, resolve_url, rasterize, scan_bytes, scanner_version, clamd_record
 
 def dns(*args, **kwargs):
     return [(2,1,6,"",("93.184.216.34",443))]
@@ -32,5 +35,34 @@ class EngineTests(unittest.TestCase):
                 rasterize(bad)
     def test_scan_fail_closed(self):
         self.assertEqual(scan_bytes(b"test","/nonexistent/clamd.sock"),"unavailable")
+    def test_scanner_freshness(self):
+        now=datetime(2026,12,14,10,0,tzinfo=timezone.utc)
+        for reply,expected in [
+            (b"ClamAV 1.4.7/123/Mon Dec 14 09:00:00 2026\0","1.4.7/123"),
+            (b"ClamAV 1.4.7/123/Fri Dec 11 09:00:00 2026\0",None),
+            (b"ClamAV 1.4.7/123/Mon Dec 14 11:00:00 2026\0",None),
+            (b"COMMAND UNAVAILABLE\0",None),
+        ]:
+            with patch("engine.socket.socket") as sock:
+                client=sock.return_value.__enter__.return_value
+                client.recv.return_value=reply
+                self.assertEqual(scanner_version("/synthetic",now),expected)
+    def test_scan_policy_and_database_change(self):
+        with patch.dict(os.environ,{"CLAMD_POLICY_VERIFIED":"true"}), patch("engine.socket.socket") as sock:
+            client=sock.return_value.__enter__.return_value
+            for reply,versions,expected in [
+                (b"stream: OK\0",["1.4.7/123","1.4.7/123"],"clean"),
+                (b"stream: OK\0",["1.4.7/123","1.4.7/124"],"unavailable"),
+                (b"stream: Synthetic.Signature FOUND\0",["1.4.7/123"],"infected"),
+                (b"INSTREAM size limit exceeded ERROR\0",["1.4.7/123"],"unavailable"),
+                (b"stream: OK\0unexpected\0",["1.4.7/123"],"unavailable"),
+                (b"",["1.4.7/123"],"unavailable")
+            ]:
+                with self.subTest(reply=reply),patch("engine.scanner_version",side_effect=versions):
+                    client.recv.return_value=reply
+                    self.assertEqual(scan_bytes(b"synthetic","/synthetic"),expected)
+        with patch.dict(os.environ,{"CLAMD_POLICY_VERIFIED":"false"}),patch("engine.socket.socket") as sock:
+            self.assertEqual(scan_bytes(b"test","/synthetic"),"unavailable")
+            sock.assert_not_called()
 if __name__=="__main__":
     unittest.main()

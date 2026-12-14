@@ -1,0 +1,21 @@
+# Dedicated ClamAV instance. Example only; verify installed release and paths.
+# Run under a non-root dedicated identity. Do not enable a TCP socket.
+# Set TZ=UTC in the daemon service and restrict socket directory permissions.
+LocalSocket /run/relnets-mail-av/clamd.sock
+LocalSocketMode 0660
+DatabaseDirectory /var/lib/clamav
+Foreground yes
+LogClean no
+MaxThreads 1
+MaxQueue 4
+StreamMaxLength 20M
+MaxFileSize 20M
+MaxScanSize 80M
+MaxRecursion 8
+MaxFiles 1000
+MaxScanTime 20000
+AlertExceedsMax yes
+AlertEncrypted yes
+ScanArchive yes
+ConcurrentDatabaseReload no
+SelfCheck 600

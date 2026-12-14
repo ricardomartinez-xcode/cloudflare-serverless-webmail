@@ -35,6 +35,11 @@ jobs:
         run: npm run test:staging
       - name: Tests
         run: npm test
+      - name: Test private Mail Engine with synthetic data
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mail-engine-venv"
+          "$RUNNER_TEMP/mail-engine-venv/bin/pip" install --disable-pip-version-check -r mail-engine/requirements.txt
+          (cd mail-engine && "$RUNNER_TEMP/mail-engine-venv/bin/python" -B -m unittest -v test_engine)
       - name: Test release verifier with synthetic data
         run: python3 -B scripts/test_verify_release.py
       - name: Check committed secrets

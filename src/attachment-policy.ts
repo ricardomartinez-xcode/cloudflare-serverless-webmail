@@ -66,7 +66,7 @@ export function blockedAttachment(reason: string): Response {
 
 // Inspect the first 16 bytes of this very stream. Replay all chunks, including
 // any bytes following the header, without downloading a second object version.
-export async function checkedDownload(object: R2ObjectBody, filename: string, mime: string,
+export async function checkedDownload(object: Pick<R2ObjectBody,"body"|"size">, filename: string, mime: string,
   headers: Headers): Promise<Response> {
   const reader = object.body.getReader();
   const chunks: Uint8Array[] = [];

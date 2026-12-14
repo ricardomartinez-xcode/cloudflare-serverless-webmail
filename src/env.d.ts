@@ -3,6 +3,10 @@ export {};
 declare global {
   interface Env {
     INTERNAL_MAIL_ENABLED?: string;
+    MAIL_ENGINE_SCAN_ENABLED?: string;
+    MAIL_ENGINE_TOKEN?: string;
+    MAIL_ENGINE_ACCESS_CLIENT_ID?: string;
+    MAIL_ENGINE_ACCESS_CLIENT_SECRET?: string;
     SMTP2GO_ENABLED?: string;
     SMTP2GO_SENDER_DOMAINS?: string;
     /** Worker secret. Never include in Git, logs or client responses. */

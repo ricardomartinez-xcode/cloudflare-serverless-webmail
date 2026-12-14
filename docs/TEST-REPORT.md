@@ -58,3 +58,25 @@ Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731e
 | TypeScript, check:ui, check:secrets y dry-run | Pasaron | 252.49 KiB, gzip 59.73 KiB (+2.28 KiB). Sin medición de latencia real. |
 | Árbol temporal de 18fcc18 con 7731eb3 | 61/61 en nueve archivos, TypeScript, check:ui, lector, staging y dry-run correctos | 269.45 KiB, gzip 64.11 KiB. Sin fusionar ramas ni autenticar contra el proveedor real. |
 | Disponibilidad pública | Sin respuesta HTTP desde Astraea y Hermes | node scripts/check-public-health.mjs también falló localmente en ambas rutas. En CI se emite una advertencia independiente si falla. Una portada HTML y un JSON de salud válidos no verifican buzones ni entrega. |
+
+El [primer CI de 37f3fd0](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49206374737) detectó TypeError después de la vista de 390 px. La prueba de adjuntos retiraba el DOM de la aplicación cuando aún podía ejecutarse el manejador de cierre que consulta recent-security. La traza original solo registraba el tipo de error. Se conserva el DOM, se espera el evento close y se registra la posición del error sin su contenido. Dos repeticiones locales consecutivas correctas en ambos tamaños. La sonda HTTPS pasó seis escenarios simulados en una ejecución manual con fetch sustituido, incluidos redirección, servicio distinto, JSON inválido, tipo de portada incorrecto y fallo de red.
+
+## Enlaces y respuestas · e1fbd4c
+
+| Prueba local | Resultado | Alcance |
+| --- | --- | --- |
+| Chromium 390 y 1280 px, test-reader | Pasó | HTML con caracteres invisibles y dominio engañoso, repetición de acortadores, IP, IDN, dominio coincidente, texto de script descartado y cambio de dirección dentro del dominio. Confirmación sin consulta firmada, URL conservada, red interceptada. |
+| Staging 390 y 1280 px | Pasó | Recuperación sintética, aceptación y cancelación de Reply-To, destinatario correcto, bloqueo de destinatarios ambiguos y botón oculto en solo lectura. Datos de cuenta y mensajes simulados, sin envío. |
+| Vitest, TypeScript, check:ui y check:secrets | Pasaron | 55/55 en ocho archivos con un proceso. Sin prueba real de entregabilidad ni medición de precisión. |
+| Dry-run | Pasó | Worker 252.49 KiB y gzip 59.73 KiB, sin variación. Los cambios del navegador son assets separados. Sin medición de latencia. |
+| Árbol temporal e5a462d con e1fbd4c y 803d907 | Pasó | TypeScript, lector y staging a ambos tamaños, 61/61 en nueve archivos. Sin merge ni autenticación federada real. |
+
+## Reconciliación de producción · 14 diciembre 2026
+
+| Comprobación | Resultado | Evidencia y límites |
+| --- | --- | --- |
+| Compilación de bb8ffa5 | Coincide | git archive, npm ci sin scripts, Node 24.15.0 y Wrangler 4.111.0 en directorio aislado. Dry-run de 246324 bytes, gzip 54.61 KiB. SHA-256 065cfd85d8364dd33b5b0e6608c523b1323a8ff4039b961c50ed94e93d77664f para el módulo local y remoto. |
+| Versión 5d2341f9 | Estable | Última versión y activa al 100% con el mismo despliegue antes y después. Coinciden runtime, bindings revisados, variables, presencia de secretos requeridos, tareas y observabilidad declarada. No se validó el valor de ningún secreto. |
+| Archivos de bb8ffa5 | 27/28 idénticos | La primera comprobación con cliente genérico no validó archivos, con 403 observado para app.js. Con identificación explícita del verificador, solo difiere index.html. La portada pasa de 25179 a 25546 bytes. Una etiqueta adicional de static.cloudflareinsights.com y su salto de línea explican los 367 bytes. La respuesta conserva script-src limitado al propio origen y challenges.cloudflare.com. No se comprobó ejecución de analítica. |
+| Pruebas sin red | 6/6 | python3 -B scripts/test_verify_release.py. Módulo alterado o extra, versión equivocada o dividida, desvíos de configuración, archivos transformados, fallo de lectura y redirecciones. check:secrets correcto. |
+| Recuperación | Parcial | D1 devolvió un marcador en la consulta de solo lectura. Sin restauración real ni verificación de R2. |

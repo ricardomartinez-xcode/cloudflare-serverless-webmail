@@ -1204,6 +1204,18 @@
       showToast("Este buzón no tiene permiso de envío.", true);
       return;
     }
+    if (replyMessage?.direction === "inbound") {
+      const {sender, replyTo} = replyMessage;
+      // A single untrusted header must never expand into multiple composer recipients.
+      if ([sender, replyTo].some(value => /[,;\s<>\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(value))) {
+        showToast("Dirección de respuesta ambigua. Redacta un mensaje nuevo con una dirección verificada.", true);
+        return;
+      }
+      if (replyTo && replyTo !== sender && !window.confirm(
+        "La respuesta irá a otra dirección.\nRemitente: " + sender + "\nDestino: " + replyTo +
+        "\nVerifica el destino antes de compartir información. ¿Preparar respuesta?"
+      )) return;
+    }
     state.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearComposer();
     state.composeRequestId = uniqueId();

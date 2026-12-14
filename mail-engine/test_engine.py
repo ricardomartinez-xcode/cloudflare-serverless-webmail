@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
 from PIL import Image
-from engine import Rejected, public_ip, resolve_url, rasterize, scan_bytes, scanner_version, clamd_record
+from engine import Rejected, public_ip, resolve_url, rasterize, scan_bytes, scanner_version, clamd_record, fetch_image
 
 def dns(*args, **kwargs):
     return [(2,1,6,"",("93.184.216.34",443))]
@@ -24,6 +24,16 @@ class EngineTests(unittest.TestCase):
         for url in ["http://example.com","https://user@example.com","https://example.com:8443","https://127.0.0.1","https://0x7f.0.0.1","https://[::1]/","https://localhost","https://example.com/a\r\n"]:
             with self.subTest(url=url),self.assertRaises(Rejected):
                 resolve_url(url,dns)
+    def test_image_requires_operator_policy_before_dns(self):
+        for settings in [
+            {"MAIL_IMAGE_EGRESS_VERIFIED":"false","MAIL_IMAGE_HOST_ALLOWLIST":"example.com"},
+            {"MAIL_IMAGE_EGRESS_VERIFIED":"true","MAIL_IMAGE_HOST_ALLOWLIST":"other.example.com"},
+            {"MAIL_IMAGE_EGRESS_VERIFIED":"true","MAIL_IMAGE_HOST_ALLOWLIST":""}
+        ]:
+            with patch.dict(os.environ,settings),patch("engine.resolve_url") as resolve:
+                with self.assertRaises(Rejected):
+                    fetch_image("https://example.com/logo.png")
+                resolve.assert_not_called()
     def test_raster(self):
         data=io.BytesIO()
         Image.new("RGB",(16,16),"red").save(data,format="JPEG",comment=b"secret metadata")

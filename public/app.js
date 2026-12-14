@@ -1049,7 +1049,13 @@
       frame.loading = "lazy";
       frame.referrerPolicy = "no-referrer";
       try {
-        reader = window.mailReader.mount(body, frame, message.html, message, profile);
+        reader = window.mailReader.mount(body, frame, message.html, message, profile,
+          state.session?.imageProxy===true ? url=>fetch("/api/messages/"+encodeURIComponent(message.id)+"/remote-image",{
+            method:"POST",credentials:"same-origin",mode:"same-origin",redirect:"error",cache:"no-store",
+            signal:AbortSignal.timeout(30000),
+            headers:{"Content-Type":"application/json","X-CSRF-Token":state.csrfToken||""},
+            body:JSON.stringify({url,consent:true})
+          }) : null);
       } catch {
         pre.hidden = false;
         body.prepend(createElement("p", "field-help", "Vista HTML no disponible. Se muestra solo texto."));
@@ -1408,6 +1414,10 @@
     }
 
     const formData = new FormData();
+    if(state.session?.smtp2go===true){
+      if(!confirm("Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
+      formData.set("smtp2goConsent","yes");
+    }
     const submissionId = state.composeRequestId || uniqueId();
     state.composeRequestId = submissionId;
     formData.set("clientRequestId", submissionId);
@@ -2029,6 +2039,19 @@
         :"Diagnóstico no disponible.";
     } catch {engineProbeStatus.textContent="No se pudo completar el diagnóstico.";}
     finally {engineProbeButton.disabled=false;}
+  });
+
+  const smtpProbeButton=byId("smtp2go-probe"),smtpProbeStatus=byId("smtp2go-probe-status");
+  smtpProbeButton.addEventListener("click",async ()=>{
+    smtpProbeButton.disabled=true;
+    smtpProbeStatus.textContent="Consultando cuota del proveedor…";
+    try{
+      const report=await apiFetch("/api/admin/smtp2go",{method:"POST",body:JSON.stringify({})});
+      smtpProbeStatus.textContent=!report.configured?"Falta configurar la credencial SMTP2GO."
+        :report.cycle?("Cuota: "+report.cycle.used+" de "+report.cycle.maximum+". "+(report.enabled?"Envío habilitado.":"Envío deshabilitado."))
+        :"No se pudo verificar la cuota.";
+    }catch{smtpProbeStatus.textContent="No se pudo verificar SMTP2GO.";}
+    finally{smtpProbeButton.disabled=false;}
   });
 
   function showAdmin() {

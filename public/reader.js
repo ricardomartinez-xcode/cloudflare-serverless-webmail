@@ -164,20 +164,44 @@ window.mailReader = (() => {
       }
     }
     const hosts = [...new Set(remote.map(([, url]) => url.hostname))];
+    const proxied=new WeakSet();
     function documentFor(approved) {
       // Derive CSP sources only from the validated hosts in this message.
       const allowed = hosts.filter(host => approved && approved.has(host));
       for (const [node, url] of remote) {
-        if (allowed.includes(url.hostname)) node.setAttribute("src", url.href);
+        if (!proxied.has(node) && allowed.includes(url.hostname)) node.setAttribute("src", url.href);
       }
       const markup = root.innerHTML;
-      for (const [node] of remote) node.removeAttribute("src");
+      for (const [node] of remote) if(!proxied.has(node)) node.removeAttribute("src");
       return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
         "default-src 'none'; img-src data:" + allowed.map(host => " https://" + host).join("") +
         "; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'" +
         '"><meta name="referrer" content="no-referrer"><body>' + markup;
     }
-    return { links, forms, warnings, htmlText, blocked, embedded, hosts, images: remote.length, documentFor };
+    async function loadProxy(approved,requestImage){
+      let failed=0,remaining=4*1024*1024,attempts=0;
+      for(const [node,url] of remote){
+        if(!approved.has(url.hostname))continue;
+        try{
+          if(attempts++>=8||remaining<=0)throw Error();
+          const response=await requestImage(url.href);
+          if(!response.ok||response.headers.get("x-raster-type")!=="image/png")throw Error();
+          const blob=await response.blob();
+          if(!blob.size||blob.size>Math.min(remaining,2*1024*1024))throw Error();
+          remaining-=blob.size;
+          const data=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(reader.result);
+            reader.onerror=reject;
+            reader.readAsDataURL(blob.slice(0,blob.size,"image/png"));
+          });
+          node.setAttribute("src",data);
+          proxied.add(node);
+        }catch{node.replaceWith(node.alt||"[Imagen no disponible]");failed++;}
+      }
+      return failed;
+    }
+    return { links, forms, warnings, htmlText, blocked, embedded, hosts, images: remote.length, documentFor,loadProxy };
   }
 
   // Heuristic points, not a probability or an authentication verdict.
@@ -231,7 +255,7 @@ window.mailReader = (() => {
     return url.origin + "/";
   }
 
-  function mount(body, frame, html, message = {}, profile = "balanced") {
+  function mount(body, frame, html, message = {}, profile = "balanced", requestImage = null) {
     const reader = prepare(html, message);
     frame.setAttribute("sandbox", "");
     const controls = document.createElement("div");
@@ -266,9 +290,18 @@ window.mailReader = (() => {
         }
         controls.append(selector);
       }
-      button.textContent = "Cargar imágenes externas (" + reader.images + ")";
-      button.onclick = () => {
+      button.textContent = requestImage ? "Cargar imágenes mediante proxy ("+reader.images+")" : "Cargar imágenes externas (" + reader.images + ")";
+      button.onclick = async () => {
         if (!approved.size || loadingEmbedded) return;
+        if(requestImage){
+          if(!confirm("El proxy evita una conexión directa de tu dispositivo, pero la URL puede identificar la apertura del mensaje. ¿Cargar imágenes de los dominios elegidos?"))return;
+          button.disabled=true;
+          selector.remove();
+          const failures=await reader.loadProxy(approved,requestImage);
+          frame.srcdoc=reader.documentFor(false);
+          button.replaceWith(failures?"Imágenes no disponibles mediante proxy: "+failures+".":"Imágenes cargadas mediante proxy.");
+          return;
+        }
         if (!confirm("La carga directa puede revelar tu IP y confirmar que abriste este correo. " +
           "Dominios elegidos para esta vista (" + approved.size + ")\n" + [...approved].join("\n") +
           "\n¿Continuar?")) return;

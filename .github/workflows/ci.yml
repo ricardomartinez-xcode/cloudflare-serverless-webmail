@@ -41,3 +41,11 @@ jobs:
         run: npm run db:local
       - name: Validate Worker bundle
         run: npm run deploy:dry-run
+      - name: Check public Mail endpoints
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        id: public_health
+        continue-on-error: true
+        run: node scripts/check-public-health.mjs
+      - name: Warn about public availability
+        if: steps.public_health.outcome == 'failure'
+        run: echo "::warning::Public Mail checks failed. Verify availability before rollout."

@@ -303,3 +303,86 @@ describe("private reader settings", () => {
     expect(await (await read()).json()).toEqual({profile:"balanced",revision:2});
   });
 });
+
+describe("account session management", () => {
+  const path = "/api/account/sessions";
+  type Login = Awaited<ReturnType<typeof login>>;
+  const get = (session: Login) => dispatch(path, {headers:{cookie:session.cookie}});
+  const post = (session: Login, target: string, csrf = session.body.csrfToken!,
+    origin = "https://mail.relead.com.mx") => dispatch(path, {
+    method:"POST", headers:{cookie:session.cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"},
+    body:JSON.stringify({target})
+  });
+  const list = async (session: Login) => (await get(session)).json<{
+    sessions: {id?:string;current:boolean;device:string}[];
+    events: {action:string;at:string}[];
+  }>();
+
+  it("shows only active sessions, minimizes device data and scopes security events", async () => {
+    const alice = await createUser();
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",alice.password);
+    const other = await login("bob",bob.password);
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET user_agent=? WHERE user_id=?")
+      .bind("private-marker (iPhone) Safari/123",alice.id).run();
+    const second = await login("alice",alice.password);
+    const stale = await login("alice",alice.password);
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET last_seen_at='2000-01-01T00:00:00.000Z' WHERE token_hash=?")
+      .bind(await sha256(stale.cookie.split("=")[1])).run();
+    await env.WEBMAIL_DB.prepare("UPDATE sessions SET expires_at='2000-01-01T00:00:00.000Z' WHERE token_hash=?")
+      .bind(await sha256(second.cookie.split("=")[1])).run();
+    await env.WEBMAIL_DB.prepare(`INSERT INTO audit_logs(id,action,resource_type,resource_id,created_at,metadata_json)
+      VALUES(?, 'auth.login_failed','user',?,?,?)`).bind(crypto.randomUUID(),alice.id,new Date().toISOString(),'{"reason":"private-marker"}').run();
+    const response = await get(current);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const data = await list(current);
+    expect(data.sessions).toHaveLength(1);
+    expect(data.sessions[0]).toMatchObject({current:true,device:"Safari · iOS"});
+    expect(data.sessions[0]).not.toHaveProperty("id");
+    expect(JSON.stringify(data)).not.toMatch(/private-marker|ip_hash|user_agent|token|metadata|resource_id/i);
+    expect(data.events.filter(e => e.action === "auth.login_failed")).toHaveLength(1);
+    expect((await list(other)).events.map(e => e.action)).toEqual(["auth.login_succeeded"]);
+  });
+
+  it("revokes another login once, keeps this one and records one audit entry", async () => {
+    const user = await createUser();
+    const current = await login("alice",user.password);
+    const other = await login("alice",user.password);
+    const target = (await list(current)).sessions.find(item => !item.current)!.id!;
+    expect(await (await post(current,target)).json()).toEqual({revoked:1});
+    expect((await get(other)).status).toBe(401);
+    expect((await post(current,target)).status).toBe(404);
+    expect((await list(current)).events.filter(e => e.action === "auth.session_revoked")).toHaveLength(1);
+  });
+
+  it("denies unauthenticated, foreign, current, cross-origin and non-CSRF revocations", async () => {
+    const user = await createUser({globalRole:"admin"});
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",user.password);
+    const other = await login("bob",bob.password);
+    const rowId = (id:string) => env.WEBMAIL_DB.prepare("SELECT id FROM sessions WHERE user_id=?").bind(id).first<string>("id");
+    expect((await dispatch(path)).status).toBe(401);
+    expect((await post(current,(await rowId(bob.id))!)).status).toBe(404);
+    expect((await post(current,(await rowId(user.id))!)).status).toBe(404);
+    expect((await post(current,"others","")).status).toBe(403);
+    expect((await post(current,"others",undefined,"https://other.test")).status).toBe(403);
+    expect((await post(current,"all")).status).toBe(400);
+    expect((await get(other)).status).toBe(200);
+    expect((await list(current)).events.some(e => e.action === "auth.session_revoked")).toBe(false);
+  });
+
+  it("closes all other sessions without changing the caller or another account", async () => {
+    const user = await createUser();
+    const bob = await createUser({login:"bob"});
+    const current = await login("alice",user.password);
+    const second = await login("alice",user.password);
+    const third = await login("alice",user.password);
+    const foreign = await login("bob",bob.password);
+    expect(await (await post(current,"others")).json()).toEqual({revoked:2});
+    expect((await get(second)).status).toBe(401);
+    expect((await get(third)).status).toBe(401);
+    expect((await get(foreign)).status).toBe(200);
+    expect(await (await post(current,"others")).json()).toEqual({revoked:0});
+    expect((await list(current)).sessions).toHaveLength(1);
+  });
+});

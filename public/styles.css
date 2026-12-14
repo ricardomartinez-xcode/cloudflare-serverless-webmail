@@ -2028,7 +2028,7 @@ button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
   overscroll-behavior: contain;
 }
 #privacy-dialog::backdrop { background: rgb(15 23 42 / 48%); }
-#privacy-form { padding: clamp(16px, 4vw, 26px); }
+#privacy-dialog { padding: clamp(16px, 4vw, 26px); }
 .privacy-heading, #privacy-form footer {
   display: flex;
   justify-content: space-between;
@@ -2063,3 +2063,52 @@ button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
 }
 .reader-controls details label { display: block; padding: 8px 0; cursor: pointer; }
 .reader-controls details input { accent-color: var(--accent); }
+
+.security-sections {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  margin: 18px 0 10px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.security-sections button {
+  padding: 6px;
+  border-radius: 9px;
+  min-height: 42px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.security-sections button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
+}
+.sessions-heading, #session-list li, #security-activity li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+#account-sessions h3 { margin: 0; font-size: 1rem; }
+#account-sessions button { min-height: 44px; }
+.session-hint, #session-list time, #security-activity time {
+  color: var(--text-secondary);
+  font-size: .85rem;
+}
+.session-hint { margin: 0 0 10px; }
+#session-status:empty { display: none; }
+#session-list, #security-activity { margin: 10px 0; padding: 0; list-style: none; }
+#session-list li {
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#session-list .current-session { background: var(--accent-active); border-color: var(--accent); }
+#session-list time { display: block; }
+#session-list button, #revoke-others { color: var(--danger); }
+#recent-security { margin-top: 22px; }
+#security-activity li { border-bottom: 1px solid var(--border); padding: 10px 0; }

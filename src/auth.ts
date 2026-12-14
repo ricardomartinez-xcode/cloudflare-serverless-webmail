@@ -68,7 +68,7 @@ function sessionTtl(env: Env): number {
   return Math.max(900, Math.min(2_592_000, positiveInteger(env.AUTH_SESSION_TTL_SECONDS, 604_800)));
 }
 
-function idleTtl(env: Env): number {
+export function idleTtl(env: Env): number {
   return Math.max(300, Math.min(sessionTtl(env), positiveInteger(env.AUTH_IDLE_TTL_SECONDS, 86_400)));
 }
 

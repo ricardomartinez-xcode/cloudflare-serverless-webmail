@@ -48,3 +48,13 @@ Para reproducir, generar el árbol con git merge-tree --write-tree 6cf09d2 7731e
 | TypeScript, check:ui, check:secrets y dry-run | Correctos | Worker 248.84 KiB y gzip 57.45 KiB. Incremento de 0.73 KiB gzip desde la entrega anterior. |
 | Combinación aislada ef3dc7b y 7731eb3 | 57/57 en nueve archivos, TypeScript, lector, staging y dry-run correctos | Bundle 265.74 KiB, gzip 61.82 KiB. Sin merge ni OIDC real. |
 | Orden SQL | Correcto | SQLite local en memoria con 0001 a 0006 más 0007 y 0008 en ambos órdenes. integrity_check correcto y foreign_key_check sin errores. No valida una migración remota. |
+
+## Sesiones y actividad · 14 diciembre 2026
+
+| Verificación | Resultado | Evidencia y límites |
+| --- | --- | --- |
+| Rama 18fcc18 | 55/55 en ocho archivos con un proceso, incluidas 14 de autenticación | Aislamiento por titular, vigencia, exclusión del acceso actual, CSRF, auditoría y minimización de datos con cuentas sintéticas. |
+| Lector y staging locales | Pasaron a 390 y 1280 px | Recuperación sintética D1/R2. Panel con API simulada, cancelar y confirmar cierre y actualizar. Primer intento agotó el tiempo al cerrar el diálogo. Se añadió espera explícita del cierre y se repitió la prueba. |
+| TypeScript, check:ui, check:secrets y dry-run | Pasaron | 252.49 KiB, gzip 59.73 KiB (+2.28 KiB). Sin medición de latencia real. |
+| Árbol temporal de 18fcc18 con 7731eb3 | 61/61 en nueve archivos, TypeScript, check:ui, lector, staging y dry-run correctos | 269.45 KiB, gzip 64.11 KiB. Sin fusionar ramas ni autenticar contra el proveedor real. |
+| Disponibilidad pública | Sin respuesta HTTP desde Astraea y Hermes | node scripts/check-public-health.mjs también falló localmente en ambas rutas. En CI se emite una advertencia independiente si falla. Una portada HTML y un JSON de salud válidos no verifican buzones ni entrega. |

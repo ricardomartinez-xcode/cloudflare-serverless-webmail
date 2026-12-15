@@ -1,0 +1,17 @@
+[Unit]
+Description=RelNets private image decoding socket
+Requires=relnets-mail-image-firewall.service
+After=relnets-mail-image-firewall.service
+
+[Socket]
+ListenStream=/run/relnets-mail-image.sock
+SocketUser=root
+SocketGroup=relnets
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+Backlog=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

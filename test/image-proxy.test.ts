@@ -1,6 +1,6 @@
 import { describe,expect,it } from "vitest";
 import { env } from "cloudflare:workers";
-import { imageProxy, remoteImageUrl, containsRemoteImage } from "../src/image-proxy";
+import { imageProxy, remoteImageUrl, containsRemoteImage, probeImageProxy } from "../src/image-proxy";
 import type { Principal } from "../src/types";
 const url="https://images.example.test/logo.png?asset=1";
 const mailbox="ae3c7a10-2de1-4aac-8a6e-7202130e6101";
@@ -61,5 +61,27 @@ describe("message-scoped external image proxy",()=>{
       await env.WEBMAIL_DB.prepare("DELETE FROM mail_proxy_budget WHERE bucket IN (?, 'global')").bind("user:"+user).run();
       await env.MAIL_STORE.delete(key);
     }
+  });
+});
+
+describe("fixed image pilot diagnostic",()=>{
+  it("uses only a fixed test URL, never follows redirects and caps daily requests",async()=>{
+    const cfg:Record<string,string>={MAIL_ENGINE_TOKEN:"test-only",MAIL_ENGINE_ACCESS_CLIENT_ID:"test-id",MAIL_ENGINE_ACCESS_CLIENT_SECRET:"test-access"};
+    const configured=new Proxy(env as Env,{get(t,p,r){return typeof p==="string"&&p in cfg?cfg[p]:Reflect.get(t,p,r)}});
+    const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),c=>c.charCodeAt(0));
+    let count=0;
+    const mock=(async(url,init)=>{
+      count++;
+      expect(url).toBe("https://mail-engine.relnets.com/v1/image");
+      expect(init?.redirect).toBe("manual");
+      expect(JSON.parse(String(init?.body))).toEqual({url:"https://httpbin.org/image/png"});
+      return new Response(png,{headers:{"Content-Type":"image/png"}});
+    }) as typeof fetch;
+    try{
+      expect(await probeImageProxy(configured,mock)).toEqual({ok:true,status:200,bytes:png.length});
+      await env.WEBMAIL_DB.prepare("UPDATE mail_proxy_budget SET attempts=3 WHERE bucket='diagnostic'").run();
+      expect(await probeImageProxy(configured,mock)).toEqual({ok:false,status:429,bytes:0});
+      expect(count).toBe(1);
+    }finally{await env.WEBMAIL_DB.prepare("DELETE FROM mail_proxy_budget WHERE bucket='diagnostic'").run();}
   });
 });

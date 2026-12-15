@@ -15,3 +15,25 @@ Both flags remain off. Migration 0013 adds only bounded usage counters and an ad
 - Administracion -> Resumen del servicio -> Comprobar SMTP2GO queries only the fixed cycle stats endpoint. Requires admin session and CSRF; globally throttled to one attempt per minute; emits only validated counters. No messages sent.
 - Actual outgoing mail uses the existing provider adapter, atomic rolling 180-recipient daily and 900-recipient 31-day budget, and additionally requires explicit recipient consent/relationship attestation and a valid current provider cycle with at least 100 recipients remaining after the requested send. No bulk unsolicited delivery, automatic forwarding of third-party mail, automatic retries or fallback after an uncertain response. Shared account activity can still race with the stats read: the provider free-plan cap is the final limit. Provider acceptance is not final delivery. Verify outbound bounce/complaint and suppression controls, provider suitability for hosted user-to-user mail, and test a user-owned destination before enabling. No billing or plan change authorized.
 - SMTP2GO_ENABLED defaults off; SMTP2GO_SENDER_DOMAINS must explicitly list verified domains. Existing Cloudflare delivery path stays unchanged when disabled. Never enable merely because a secret exists.
+
+## Dedicated Hermes image worker (isolation rollout)
+The image route delegates to a private AF_UNIX socket instead of directly downloading or decoding untrusted images inside the credential-bearing process. A socket-activated system service uses the dedicated non-login UID `relnets-image`, never receives the Mail Engine or Access credentials, and reads root-owned exact hostname-to-IPv4 pins. The helper never resolves DNS at runtime. It validates the TLS hostname, uses the pinned numeric destination and rejects redirects. Each request gets a bounded process; memory 192 MiB, runtime 18 s, one active connection, no access to user home directories or capabilities.
+
+`mail-engine/install-image-isolation.sh` is an initial **administrator-only** installer for Hermes. It creates a separate UID, root-owned service files, an independent nftables output table scoped to that UID and a private socket accessible to the existing `relnets` group. It refuses existing installations. It does not edit the general firewall, the GNOME session, Tailscale or the existing antivirus service. It starts with an empty IP set, empty pin file and systemd IPAddressDeny=any. Tests prove a local TCP service is inaccessible to the new UID and the private socket rejects unapproved hosts. A failed installation stops the new socket and retains deny rules; no production flags are changed.
+
+Before activation, the operator must review exact hostnames and vetted public IPv4 pins (no organization-owned addresses, no private or hairpin routes), review package security updates, generate matching nftables set and systemd IPAddressAllow drop-in, verify kernel enforcement including non-443 and private destinations, verify one public synthetic image through the authenticated Worker, and update the two independent hostname allowlists. Only then set MAIL_IMAGE_EGRESS_VERIFIED and MAIL_IMAGE_PROXY_ENABLED. DNS changes require review and pin rotation. Do not configure a wildcard, unrestricted DNS, or an allow-all firewall. The firewall service intentionally does not delete its table on stop; stop the socket before changing policy. Initial installation alone is not certification.
+
+### Synthetic pilot
+`enable-image-pilot.sh` is an administrator-only, single-use pilot for `httpbin.org/image/png`, pinned to a verified IPv4 address. It validates the installed root-owned code, current DNS and public route, applies the dedicated firewall and cgroup allowlist, confirms local and non-443 denial, verifies an actual PNG through the socket, then updates the unprivileged Mail Engine with only that host enabled. Failure stops the socket and restores the initial deny rules; an engine failure restores its previous files. The Cloudflare user-mail feature remains off. The admin-only "Comprobar proxy de imágenes" button performs a fixed synthetic test, capped at three per UTC day. No private message, user URL, or secret is returned. Do not rely on the pilot host as a production image service; broader hostname approval and pin rotation are separate operational tasks.
+
+
+### Pilot retry after a refused connection
+On 15 December the first pilot reached the socket, but systemd reported
+`Too many incoming connections (1), dropping connection` on a subsequent
+synthetic request before the preceding service instance had deactivated.
+The rollback restored an empty allowlist and stopped the socket. The corrected
+installer accepts that safe stopped state and polls systemd's NConnections
+before and after each synthetic request, with an eight-second deadline.
+MaxConnections=1, UID firewall, IP pin, port restrictions and resource limits
+are unchanged. Do not raise the connection cap to work around this race.
+No private content is retried automatically.

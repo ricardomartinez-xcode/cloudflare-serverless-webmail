@@ -1,3 +1,4 @@
+import { probeImageProxy } from "./image-proxy";
 import { smtp2goCycle } from "./smtp2go";
 import { readEngineProbe, runEngineProbe } from "./mail-engine";
 import type { GlobalRole, MailboxRole, Principal, UserRow } from "./types";
@@ -649,6 +650,10 @@ export async function handleAdminRequest(
   if (!path.startsWith("/api/admin/")) return null;
   requireAdmin(principal);
 
+  if (path === "/api/admin/image-proxy" && request.method==="POST") {
+    await requireCsrf(request,principal);
+    return json(await probeImageProxy(env));
+  }
   if (path === "/api/admin/smtp2go" && request.method==="POST") {
     await requireCsrf(request,principal);
     if(!env.SMTP2GO_API_KEY)return json({configured:false,enabled:false,cycle:null});

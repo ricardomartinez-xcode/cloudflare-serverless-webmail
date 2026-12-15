@@ -116,10 +116,32 @@ def fetch_image(url):
         raise Rejected("invalid_destination")
     if os.environ.get("MAIL_IMAGE_EGRESS_VERIFIED")!="true" or not candidate or candidate.lower() not in allowed:
         raise Rejected("image_origin_not_allowed")
-    host,addresses,path=resolve_url(url)
-    if host not in allowed:
-        raise Rejected("image_origin_not_allowed")
-    connection=PinnedHTTPS(host,addresses[0])
+    # The credential-bearing engine delegates all image network requests.
+    # A separate system service owns the allowlisted egress and decoder.
+    data=url.encode("utf-8")
+    if len(data)>4096:
+        raise Rejected("invalid_destination")
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
+            conn.settimeout(18)
+            conn.connect("/run/relnets-mail-image.sock")
+            conn.sendall(len(data).to_bytes(4,"big")+data)
+            with conn.makefile("rb") as stream:
+                header=stream.read(4)
+                if len(header)!=4:
+                    raise Rejected("image_worker_response")
+                size=int.from_bytes(header,"big")
+                if not 8<=size<=MAX_IMAGE:
+                    raise Rejected("image_worker_response")
+                result=stream.read(size)
+                if len(result)!=size or not result.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise Rejected("image_worker_response")
+                return result
+    except OSError as exc:
+        raise Rejected("image_worker_unavailable") from exc
+
+def download_image(host,address,path):
+    connection=PinnedHTTPS(host,address)
     try:
         connection.request("GET",path,headers={"Accept":"image/png,image/jpeg,image/webp,image/gif",
             "Accept-Encoding":"identity","User-Agent":"RelNets-Mail-ImageProxy/1","Connection":"close"})

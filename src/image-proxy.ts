@@ -76,3 +76,21 @@ export async function imageProxy(request:Request,id:string,env:Env,principal:Pri
     return new Response(bytes,{headers:{"Content-Type":"application/octet-stream","X-Raster-Type":"image/png","Cache-Control":"private, no-store","Content-Disposition":"attachment","X-Content-Type-Options":"nosniff"}});
   }catch{return denied()}
 }
+
+/** Admin-only pilot, fixed public fixture, independent of user-mail activation. */
+export async function probeImageProxy(env:Env,fetcher:typeof fetch=fetch){
+  if(!env.MAIL_ENGINE_TOKEN||!env.MAIL_ENGINE_ACCESS_CLIENT_ID||!env.MAIL_ENGINE_ACCESS_CLIENT_SECRET)
+    return {ok:false,status:0,bytes:0};
+  if(!await reserve(env,"diagnostic",3))return {ok:false,status:429,bytes:0};
+  try{
+    const r=await fetcher(HOST,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(25000),
+      headers:{"Authorization":"Bearer "+env.MAIL_ENGINE_TOKEN,"CF-Access-Client-Id":env.MAIL_ENGINE_ACCESS_CLIENT_ID,"CF-Access-Client-Secret":env.MAIL_ENGINE_ACCESS_CLIENT_SECRET,"Content-Type":"application/json","Accept":"image/png"},
+      body:JSON.stringify({url:"https://httpbin.org/image/png"})});
+    if(r.status!==200||r.headers.get("content-type")?.split(";")[0].trim()!=="image/png"){
+      await r.body?.cancel().catch(()=>{});return {ok:false,status:r.status,bytes:0};
+    }
+    const b=await boundedBody(r.body,LIMIT);
+    const ok=!!b&&b.length>=24&&[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v);
+    return {ok,status:r.status,bytes:ok?b!.length:0};
+  }catch{return {ok:false,status:0,bytes:0};}
+}

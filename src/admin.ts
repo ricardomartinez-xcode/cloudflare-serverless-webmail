@@ -28,6 +28,7 @@ type UserMutation = {
 };
 
 type MailboxMutation = {
+  loginMode?: unknown;
   localPart?: unknown;
   plusAddressing?: unknown;
   status?: unknown;
@@ -519,11 +520,16 @@ async function combinedCreate(request: Request, env: Env, principal: Principal):
     throw new HttpError(400, "Idempotency-Key is required", "idempotency_key_required");
   }
   const body = await readJsonObject<UserMutation & MailboxMutation>(request);
-  const login = validateLogin(body.login);
-  const email = validateUserEmail(body.email);
+  const localPart = validateLocalPart(body.localPart);
   const name = displayName(body.displayName);
   const role = body.globalRole === undefined ? "user" : globalRole(body.globalRole);
-  const localPart = validateLocalPart(body.localPart);
+  const byDomain = body.loginMode === "mailbox";
+  if (byDomain ? role !== "user" || body.login !== undefined || body.email !== undefined
+               : body.loginMode !== undefined && body.loginMode !== "legacy") {
+    throw new HttpError(400, "Modalidad de acceso no válida", "invalid_login_mode");
+  }
+  const email = validateUserEmail(byDomain ? `${localPart}@${env.MAIL_DOMAIN}` : body.email);
+  const login = byDomain ? email : validateLogin(body.login);
   const plusAddressing = body.plusAddressing === undefined ? true : body.plusAddressing;
   if (typeof plusAddressing !== "boolean") {
     throw new HttpError(400, "plusAddressing must be boolean", "invalid_plus_addressing");

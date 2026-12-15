@@ -145,6 +145,20 @@ describe("administrative users and mailboxes", () => {
     expect(await env.WEBMAIL_DB.prepare("SELECT action FROM audit_logs WHERE resource_id=?").bind(id).first()).toMatchObject({action:"admin.user_deleted"});
   });
 
+  it("uses the scoped mailbox address as a regular user's identity", async () => {
+    const path = "/api/admin/users-with-mailbox";
+    const headers = { "idempotency-key": "combined-domain-request-0001" };
+    const payload = { localPart: "team-domain", loginMode: "mailbox", displayName: "Team" };
+    for (const extra of [{globalRole:"admin"}, {email:"other@example.com"}, {login:"other"}, {loginMode:"unknown"}]) {
+      await expect(request(path, "POST", {...payload,...extra}, headers)).rejects.toMatchObject({status:400});
+    }
+    const result = await request(path, "POST", payload, headers);
+    expect(result?.status).toBe(201);
+    const email = "team-domain@" + env.MAIL_DOMAIN;
+    expect(await env.WEBMAIL_DB.prepare("SELECT login,email,global_role FROM users WHERE email=?")
+      .bind(email).first()).toEqual({login:email, email, global_role:"user"});
+  });
+
   it("creates user, mailbox, owner membership, setup link, and idempotent saga result", async () => {
     const key = "combined-create-request-0001";
     const payload = {

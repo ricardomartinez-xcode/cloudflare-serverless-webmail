@@ -28,16 +28,27 @@ export async function testProtection(browser, origin, owner, previousSession, st
   async function startLogin() {
     await page.context().clearCookies();
     await page.goto(base + "/", {waitUntil:"networkidle"});
+    await page.selectOption("#login-domain", "mailbox.test");
+    await page.fill("#login-identifier",owner.identifier);
+    await page.click("#show-recovery");
+    assert.equal(await page.inputValue("#recovery-domain"), "mailbox.test");
+    assert.equal(await page.inputValue("#recovery-identifier"), owner.identifier);
+    await page.click("#auth-back-login");
+    await page.selectOption("#login-domain", "mailbox.test");
     await page.fill("#login-identifier",owner.identifier);
     await page.fill("#login-password",owner.password);
     await page.click("#login-submit");
   }
   await startLogin();
   await page.click("#compose-button");
+  // openComposer schedules recipient focus on the next frame.
+  await page.waitForFunction(() => document.activeElement === document.getElementById("compose-to"));
   const message = "Informe sintético. Prueba de privacidad sin envío. <b>texto</b>";
   const phrase = randomBytes(24).toString("base64url");
   await page.fill("#compose-text",message);
+  assert.equal(await page.inputValue("#compose-text"), message);
   await page.click("#seal-text");
+  await page.locator("#protect-dialog[open]").waitFor();
   await page.fill("#protect-value",phrase);
   await page.fill("#protect-confirm",phrase);
   await page.click("#protect-ok");

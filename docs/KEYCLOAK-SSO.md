@@ -23,22 +23,18 @@ La plantilla `keycloak/relnets-mail-realm.json` crea el NUEVO realm `relnets-mai
 - `state` y cookie HttpOnly, Secure, SameSite=Lax, 5 minutos, de un solo uso.
 - PKCE S256 y `nonce` contra reutilización y sustitución.
 - Verificación de firma RS256 con JWK del issuer, aud, azp, iss, exp, iat, nonce y email_verified.
-- No hay auto-registro: solo enlaza por correo verificado a una identidad local existente y activa.
+- No hay auto-registro: para iniciar sesión se requiere una vinculación previa de issuer y sub con una cuenta activa. Un correo verificado por sí solo no vincula cuentas. El alta opcional sigue TENANT-SIGNUP.md.
 - ID de usuario, roles, autorización de buzón, CSRF y sesiones revocables continúan en D1.
 - Nunca se usa la cuenta del realm `master` para acceder al correo.
 - Evitar recuperación por el mismo buzón bloqueado; preparar credenciales de contingencia y soporte administrativo.
 
-## Retirada de @relead.com.mx
-El dominio permitido en `wrangler.jsonc` es exclusivamente `relnets.com`.
-Elimina los buzones antiguos de la interfaz mediante la marca `deleted_at` y `status=disabled` preservando el historial de mensajes y claves R2 para restauración.
-No borrar R2 sin una política de retención verificada. Cloudflare Email Routing de `relnets.com` sigue enviando al mismo Worker.
+## Acceso administrado por dominio
 
-## Pruebas mínimas
-- `npm ci && npm run check` en PR y `npm run deploy:dry-run`.
-- Confirmar que `https://sso.relnets.com/realms/pscv/.well-known/openid-configuration` responde 200 sin cambios.
-- Confirmar que `https://sso.relnets.com/realms/relnets-mail/.well-known/openid-configuration` responde 200 tras crear realm.
-- Verificar que usuario deshabilitado y correo `@relead.com.mx` no pueden entrar.
-- Validar que los administradores actuales `@relnets.com` siguen conservando sus permisos y se puede recuperar el acceso.
+El Worker publica los dominios configurados en /api/auth/config. El selector califica el nombre con ese dominio y exige coincidencia con users.email. Sin selección se admite el correo completo o el usuario independiente. No se convierten buzones, alias ni permisos en identidades. Los administradores globales conservan su alcance. Esto no proporciona administradores independientes por organización.
+
+Para crear una identidad por dominio, en Administración elige Crear usuario y buzón y Dirección del nuevo buzón. El alta crea un usuario ordinario y entrega un enlace de configuración por canal seguro. Conserva los códigos fuera del buzón. Para una dirección de recuperación distinta usa Usuario independiente.
+
+Antes de activar SSO, comprueba si ya existen el realm y las migraciones. No reimportes ni repitas operaciones ya aplicadas. Comprueba la vinculación administrativa autenticada de cada identidad de prueba antes del cambio. Mantén deshabilitado el registro público hasta validar las condiciones de TENANT-SIGNUP.md.
 
 ## Recuperación inmediata del administrador nativo
 

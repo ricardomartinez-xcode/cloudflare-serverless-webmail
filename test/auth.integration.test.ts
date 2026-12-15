@@ -431,7 +431,9 @@ describe("passkey session boundary", () => {
       VALUES(?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,randomToken(),"csrf","ip","a","b","c").run())
       .rejects.toThrow(/Second factor required/);
     const origin="https://mail.relnets.com";
-    await expect(establishOidcSession(new Request(origin),env,id)).rejects.toMatchObject({status:403});
+    await db.prepare("INSERT INTO oidc_identities VALUES(?,?,?,?)")
+      .bind("test-issuer","test-subject",id,new Date().toISOString()).run();
+    await expect(establishOidcSession(new Request(origin),env,id,"test-issuer","test-subject")).rejects.toMatchObject({status:403});
     expect((await login("alice",password)).response.status).toBe(403);
     const post=async(path:string,body:unknown,site=origin)=>{
       const ctx=createExecutionContext();

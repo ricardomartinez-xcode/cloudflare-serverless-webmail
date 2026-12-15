@@ -117,3 +117,7 @@ SSO deshabilitado, sin secreto OIDC en Worker ni vínculos en D1 al iniciar. Des
 Pruebas en test/{admin,auth}.integration.test.ts y scripts/test-protection.mjs. Consultar CI del PR para los resultados del candidato. Ante fallos de acceso, MFA o selección de cuenta, volver a la versión estable anterior y verificar /health, /api/auth/config y sesión sintética. No revertir D1. Las cuentas creadas por dominio pueden seguir usando el correo completo.
 
 Publicado y verificado el acceso por dominio en c8bdea4, Worker a5b44de2-bc4b-420e-b06b-84a88839f1f9. Ver TEST-REPORT.md. Pendiente SSO con vinculación explícita y usuario sintético, política de registro y administración delegada. Sin acceso operativo de 1Password en la sesión y consulta a Hermes fuera del alcance autorizado por Aeris. No modificar permisos MCP.
+
+## 2026-12-15 · Vinculación OIDC voluntaria
+
+Base 2c1719f, versión previa 4194d58c-cd97-4ce4-bff4-e27ef33b3722. Faltaba vincular las cuentas administradas. src/oidc-link.ts, oidc.ts, auth.ts, index.ts y account-sessions.ts añaden la operación autenticada y el control al emitir sesión. public/index.html y app.js muestran el estado en Sesiones y actividad. Sin migraciones, altas públicas, cambios de permisos ni nuevos servicios. Una lectura adicional del estado al consultar sesiones. No se midió latencia sostenida. Ver KEYCLOAK-SSO.md. Ante regresiones de acceso volver a la versión previa si sigue siendo el último despliegue estable y mantener OIDC desactivado. No eliminar vínculos en bloque.

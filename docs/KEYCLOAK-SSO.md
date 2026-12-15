@@ -50,3 +50,14 @@ npm run admin:recover -- --remote --email ricardomtz@relnets.com --confirm ricar
 Este comando verifica existencia y rol admin activo, emite un enlace de recuperación irrepetible que caduca en 15 minutos, almacena solo su hash y audita la solicitud. La URL debe abrirse exclusivamente en un navegador controlado por la persona titular; nunca enviarla por chats, commits ni logs compartidos. El formulario de recuperación existente revoca sesiones previas. A continuación iniciar sesión en `https://mail.relnets.com` y comprobar `Administración > Usuarios`.
 
 No se han emitido ni consumido tokens al preparar este repositorio.
+
+## Vinculación voluntaria de una cuenta administrada
+
+En Seguridad y privacidad → Sesiones y actividad se muestra el estado real de RelNets SSO. Con OIDC desactivado no se ofrece vincular. El alta pública tiene su propio interruptor y debe permanecer apagada. La vinculación se limita a usuarios ordinarios con correo de un dominio gestionado, sin alta pública ni clave de acceso registrada. Los administradores y quienes usan clave de acceso deben iniciar sesión por la vía nativa. No se recomienda desactivar MFA.
+
+1. Entra con tu contraseña de Mail y abre ese panel en los primeros cinco minutos.
+2. Elige Vincular RelNets SSO y confirma. El navegador abre Keycloak con prompt=login y max_age=0. El token debe incluir auth_time reciente y el mismo correo verificado. El servidor comprueba sesión, estado, nonce, firma, emisor y audiencia. Confirmar un correo por sí solo no concede acceso.
+3. Comprueba la vinculación en ese panel. Un inicio SSO posterior exige la asociación exacta de emisor y sujeto al crear sesión. Los roles proceden de D1.
+4. Para retirar el vínculo entra de nuevo con contraseña, elige Desvincular y confirma. Se cierran las demás sesiones de Mail y se invalidan solicitudes de vinculación pendientes. La sesión de Keycloak se gestiona aparte.
+
+La vinculación usa las tablas existentes. Se auditan las acciones sin guardar el token ni el correo en el evento. Antes de activar comprobar en un entorno aislado el intercambio real con el cliente confidencial y la entrega de auth_time. Referencia [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html).

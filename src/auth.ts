@@ -206,7 +206,7 @@ async function csrfForSessionToken(token: string): Promise<string> {
   return keyedHash(token, "csrf", "webmail-csrf-v1");
 }
 
-async function createSession(request: Request, env: Env, userId: string, factor = "", password: string|null = null): Promise<CreatedSession> {
+async function createSession(request: Request, env: Env, userId: string, factor = "", password: string|null = null, oidc?: {issuer:string;subject:string}): Promise<CreatedSession> {
   const id = crypto.randomUUID();
   const token = randomToken();
   const tokenHash = await sha256(token);
@@ -233,9 +233,11 @@ async function createSession(request: Request, env: Env, userId: string, factor 
          created_at, last_seen_at, expires_at, verified_factor)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
        WHERE COALESCE((SELECT credential_id FROM mail_passkeys WHERE user_id=?),'')=?
-       AND EXISTS (SELECT 1 FROM users WHERE id=? AND status='active' AND (? IS NULL OR password_hash=?))`
+       AND EXISTS (SELECT 1 FROM users WHERE id=? AND status='active' AND (? IS NULL OR password_hash=?))
+       AND (? IS NULL OR EXISTS (SELECT 1 FROM oidc_identities i JOIN users u ON u.id=i.user_id
+         WHERE i.issuer=? AND i.subject=? AND i.user_id=? AND u.global_role='user' AND u.must_change_password=0))`
     ).bind(id, userId, tokenHash, csrfHash, ipHash, userAgent, now, now, expiresAt, factor,
-      userId,factor,userId,password,password)
+      userId,factor,userId,password,password,oidc?.issuer ?? null,oidc?.issuer ?? null,oidc?.subject ?? null,userId)
   );
   const saved = await env.WEBMAIL_DB.batch(statements);
   if (saved.at(-1)?.meta.changes !== 1) throw new HttpError(403,"Vuelve a iniciar sesión.","factor_required");
@@ -917,8 +919,8 @@ export async function cleanupAuthRecords(env: Env): Promise<void> {
 }
 
 /** Create a regular revocable webmail session after a verified OIDC login. */
-export async function establishOidcSession(request: Request, env: Env, userId: string): Promise<{ cookie: string }> {
-  const session = await createSession(request, env, userId);
+export async function establishOidcSession(request: Request, env: Env, userId: string, issuer: string, subject: string): Promise<{ cookie: string }> {
+  const session = await createSession(request, env, userId, "", null, {issuer,subject});
   await writeAudit(env, userId, "auth.oidc_login_succeeded", "session", session.id, {}, session.ipHash);
   return { cookie: buildSessionCookie(session.token, session.expiresAt, sessionTtl(env)) };
 }

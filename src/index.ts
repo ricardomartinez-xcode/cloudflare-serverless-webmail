@@ -16,7 +16,7 @@ import {
   requireCsrf
 } from "./auth";
 import { handleAdminRequest } from "./admin";
-import { handleOidcRequest, oidcAvailable } from "./oidc";
+import { accountOidc, handleOidcRequest, oidcAvailable } from "./oidc";
 import { signupDomains } from "./tenant-signup";
 import {
   bulkUpdateMessages,
@@ -161,6 +161,7 @@ async function handleFetch(
       await requireCsrf(request, principal);
     }
 
+    if (url.pathname === "/api/account/oidc") return accountOidc(request,env,principal);
     if (url.pathname === "/api/account/factor") return manageFactor(request,env,principal);
 
     if (url.pathname === "/api/account/sessions") {

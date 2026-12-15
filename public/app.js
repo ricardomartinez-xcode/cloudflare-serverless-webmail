@@ -1606,6 +1606,8 @@
     "auth.mfa_removed":"Clave de acceso desactivada",
     "auth.mfa_recovered":"Código de rescate usado",
     "auth.login_succeeded": "Inicio de sesión",
+    "auth.oidc_linked": "Cuenta de RelNets SSO vinculada",
+    "auth.oidc_unlinked": "Cuenta de RelNets SSO desvinculada",
     "auth.oidc_login_succeeded": "Inicio de sesión con SSO",
     "auth.login_failed": "Intento de acceso fallido",
     "auth.logout": "Cierre de sesión",
@@ -1624,8 +1626,54 @@
     return time;
   }
 
+  const oidcStatus = byId("oidc-status");
+  const oidcAction = byId("oidc-action");
+  const oidcPath = "/api/account/oidc";
+
+  async function loadOidcStatus(current) {
+    oidcStatus.textContent = "Consultando acceso…";
+    try {
+      const data = await apiFetch(oidcPath, {signal:AbortSignal.timeout(8000)});
+      if (current !== sessionRequest || !privacyDialog.open) return;
+      const link = data.action === "link";
+      oidcStatus.textContent = data.linked ? "Cuenta vinculada." : "Cuenta sin vincular.";
+      if (!data.enabled) oidcStatus.textContent += " El acceso centralizado está desactivado.";
+      else if (data.mfa) oidcStatus.textContent += " Usa tu contraseña y tu clave de acceso de Mail.";
+      else if (!data.action && !data.linked) oidcStatus.textContent += " Vinculación no disponible para esta cuenta.";
+      if (!link && data.action !== "unlink") return;
+      if (!data.fresh) {
+        oidcStatus.textContent += " Para hacer cambios, vuelve a entrar con tu contraseña de Mail y abre este panel en los siguientes cinco minutos.";
+        return;
+      }
+      oidcAction.hidden = false;
+      oidcAction.disabled = false;
+      oidcAction.textContent = link ? "Vincular RelNets SSO" : "Desvincular RelNets SSO";
+      oidcAction.onclick = async () => {
+        if (current !== sessionRequest || !confirm(link
+          ? "Se abrirá Keycloak. Confirma tu identidad con el mismo correo verificado de Mail. Podrás entrar con ambas cuentas."
+          : "Se cerrarán las demás sesiones de Mail. ¿Desvincular RelNets SSO?")) return;
+        oidcAction.disabled = true;
+        try {
+          const result = await apiFetch(oidcPath, {method:link ? "POST" : "DELETE"});
+          if (current !== sessionRequest) return;
+          if (!link) return loadAccountSessions("Se desvinculó SSO y se cerraron las demás sesiones.");
+          const url = new URL(result.authorize);
+          if (url.origin !== "https://sso.relnets.com" || url.pathname !== "/realms/relnets-mail/protocol/openid-connect/auth") throw new Error();
+          location.assign(url.href);
+        } catch {
+          if (current === sessionRequest) oidcStatus.textContent = "No se pudo cambiar el acceso. Pulsa Actualizar y verifica tu sesión.";
+        }
+      };
+    } catch {
+      if (current === sessionRequest) oidcStatus.textContent = "No se pudo consultar el acceso centralizado.";
+    }
+  }
+
   function clearSessionPanel() {
     sessionRequest++;
+    oidcAction.hidden = true;
+    oidcAction.onclick = null;
+    oidcStatus.textContent = "";
     sessionList.replaceChildren();
     securityEvents.replaceChildren();
     sessionStatus.textContent = "";
@@ -1681,6 +1729,7 @@
       const data = await apiFetch(sessionPath, {signal:AbortSignal.timeout(10000)});
       if (current !== sessionRequest || !privacyDialog.open) return;
       renderAccountSessions(data);
+      loadOidcStatus(current);
       sessionStatus.textContent = notice;
     } catch {
       if (current !== sessionRequest) return;
@@ -1809,6 +1858,15 @@
         return;
       }
       showMailView();
+      const query = new URLSearchParams(location.search);
+      if (query.get("sso_link") === "complete" || query.get("auth_error") === "sso") {
+        history.replaceState(null, "", location.pathname);
+        if (query.has("auth_error")) showToast("No se pudo completar el acceso con SSO.", true);
+        else {
+          privacyDialog.showModal();
+          selectSecuritySection(true);
+        }
+      }
       renderMailboxSelector();
       elements.accountName.textContent = state.session.user.displayName || state.session.user.login;
       elements.accountEmail.textContent = state.session.user.email;

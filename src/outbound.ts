@@ -1,3 +1,4 @@
+import { individualOverQuota } from "./individual-quota";
 import { planInternalMail, prepareInternalCopies } from "./internal-mail";
 import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go, smtp2goCycle } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
@@ -201,7 +202,16 @@ export async function sendMessage(
     return json({ error: `A maximum of ${MAX_RECIPIENTS} recipients is allowed` }, 400);
   }
 
-  const internalTargets = await planInternalMail(env, [...to,...cc,...bcc]);
+  const individual = !!await env.WEBMAIL_DB.prepare(
+    "SELECT 1 FROM tenant_signups WHERE (user_id=? OR mailbox_id=?) AND verified_contact_hash LIKE 'native:%'"
+  ).bind(principal.user.id,authorizedMailbox.id).first();
+  const internalTargets = await planInternalMail(env, [...to,...cc,...bcc], individual);
+  if (individual && !internalTargets) {
+    return json({error:"Las cuentas de registro abierto solo pueden enviar a buzones de RelNets Mail.",code:"internal_only"},403);
+  }
+  if (individual && formString(form,"replyTo") && normalizeAddress(formString(form,"replyTo")) !== from) {
+    return json({error:"Usa tu propia dirección para las respuestas."},400);
+  }
   const useSmtp2go = !internalTargets && smtp2goEnabled(env, from);
   if (useSmtp2go) {
     if (formString(form,"smtp2goConsent")!=="yes") return json({code:"smtp2go_consent_required",error:"Confirma que los destinatarios tienen una relación legítima contigo o han solicitado el mensaje."},400);
@@ -289,6 +299,13 @@ export async function sendMessage(
       content,
       objectKey: `attachments/${id}/${attachmentId}-${filename}`
     });
+  }
+  if (internalTargets) {
+    const copies = new Map(internalTargets.map(target=>[target.id,estimatedMimeBytes]));
+    copies.set(authorizedMailbox.id,(copies.get(authorizedMailbox.id) || 0)+estimatedMimeBytes);
+    for (const [mailboxId,bytes] of copies) {
+      if (await individualOverQuota(env,mailboxId,bytes)) return json({error:"Un buzón alcanzó el límite de almacenamiento."},413);
+    }
   }
   const objectKeys = [bodyKey, ...preparedAttachments.map((item) => item.objectKey)];
 

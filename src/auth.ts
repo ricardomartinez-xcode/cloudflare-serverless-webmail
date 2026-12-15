@@ -63,7 +63,7 @@ function authSecret(env: Env): string {
   return secret;
 }
 
-function passwordIterations(env: Env): number {
+export function passwordIterations(env: Env): number {
   return Math.max(100_000, Math.min(1_000_000, positiveInteger(env.AUTH_PASSWORD_ITERATIONS, 310_000)));
 }
 
@@ -365,8 +365,8 @@ export function requireAdmin(principal: Principal): void {
   }
 }
 
-async function verifyTurnstile(request: Request, env: Env, token: unknown): Promise<boolean> {
-  if (String(env.AUTH_TURNSTILE_ENABLED) !== "true") return true;
+export async function verifyTurnstile(request: Request, env: Env, token: unknown, action: "login"|"signup" = "login"): Promise<boolean> {
+  if (action === "login" && String(env.AUTH_TURNSTILE_ENABLED) !== "true") return true;
   const secret = env.TURNSTILE_SECRET_KEY?.trim() || "";
   if (!secret) throw new HttpError(503, "Login protection is not configured", "turnstile_misconfigured");
   if (typeof token !== "string" || token.length < 10 || token.length > 2048) return false;
@@ -383,7 +383,8 @@ async function verifyTurnstile(request: Request, env: Env, token: unknown): Prom
       redirect: "manual"
     });
     if (!response.ok) return false;
-    const result = await response.json<{ success?: boolean; action?: string }>();
+    const result = await response.json<{ success?: boolean; action?: string; hostname?: string }>();
+    if (action === "signup") return result.success === true && result.action === action && result.hostname === "mail.relnets.com";
     return result.success === true && (!result.action || result.action === "login");
   } catch {
     return false;
@@ -679,6 +680,9 @@ async function handleSession(request: Request, env: Env, principal: Principal): 
     csrfToken,
     user: principal.user,
     imageProxy:env.MAIL_IMAGE_PROXY_ENABLED === "true",
+    internalOnly:!!await env.WEBMAIL_DB.prepare(
+      "SELECT 1 FROM tenant_signups WHERE user_id=? AND verified_contact_hash LIKE 'native:%'"
+    ).bind(principal.user.id).first(),
     smtp2go:env.SMTP2GO_ENABLED === "true",
     summaries:env.MAIL_SUMMARY_ENABLED === "true" && !!env.AI,
     mailboxes: principal.mailboxes,

@@ -1,0 +1,111 @@
+import { passwordIterations, readJsonObject, requestIpHash, verifyTurnstile } from "./auth";
+import { mailDomains } from "./domains";
+import { generateRecoveryCodes, hashPassword, hashRecoveryCode, sha256, validateNewPassword } from "./security";
+import { consume, RESERVED } from "./tenant-signup";
+import { checkSameOrigin, HttpError, json } from "./utils";
+
+export function nativeDomains(env: Env): string[] {
+  const domains = (env as Env & {NATIVE_SIGNUP_DOMAINS?:string}).NATIVE_SIGNUP_DOMAINS;
+  if (!domains || env.EMAIL_ROUTING_MODE !== "catch_all" ||
+      !env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY?.trim()) return [];
+  const allowed = mailDomains(env);
+  return [...new Set(domains.split(",").map(x=>x.trim()).filter(x=>allowed.includes(x)))];
+}
+
+const reserved = [...RESERVED, "staff","team","equipo","payments","pagos","facturacion","seguridad",
+  "ayuda","oficial","official","compliance","password","cuentas","accounts","privacidad",
+  "privacy","notifications","notificaciones","verificacion","recovery","sistemas","direccion","moderator",
+  "ceo","dmarc","dkim","smtp","imap","autodiscover","autoconfig","aeris","hermes","astraea"];
+
+function personalName(value: unknown) {
+  if (typeof value !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{2,30}[a-zA-Z0-9]$/.test(value) ||
+      /[._-]{2}/.test(value)) throw new HttpError(400,"Elige un nombre de 4 a 32 caracteres.","invalid_name");
+  const part = value.toLowerCase();
+  const folded = part.replace(/[._-]/g,"").replace(/0/g,"o").replace(/1/g,"i").replace(/3/g,"e").replace(/4/g,"a").replace(/5/g,"s");
+  if (reserved.some(word=>folded.startsWith(word.replace(/-/g,""))) || /relnets|relead/.test(folded)) {
+    throw new HttpError(409,"Elige otra dirección.","address_unavailable");
+  }
+  return part;
+}
+
+export async function nativeSignup(request:Request,env:Env):Promise<Response> {
+  if (request.method!=="POST") return json({error:"Método no permitido."},405);
+  if (!checkSameOrigin(request) || new URL(request.url).origin!=="https://mail.relnets.com") {
+    throw new HttpError(403,"Origen no permitido.","origin_rejected");
+  }
+  const body=await readJsonObject<Record<string,unknown>>(request);
+  const domain=body.domain;
+  if (typeof domain!=="string" || !nativeDomains(env).includes(domain)) {
+    throw new HttpError(403,"Registro no disponible.","signup_disabled");
+  }
+  if (Object.keys(body).some(k=>!["localPart","domain","password","turnstileToken"].includes(k))) {
+    throw new HttpError(400,"Datos no válidos.","invalid_request");
+  }
+  const local=personalName(body.localPart);
+  const address=local+"@"+domain;
+  const password=body.password;
+  try {validateNewPassword(password);}
+  catch {throw new HttpError(400,"Usa una contraseña de 12 a 256 caracteres.","invalid_password");}
+  const challenge=body.turnstileToken;
+  const ip=await requestIpHash(request,env);
+  if (typeof challenge!=="string" || challenge.length<10 || challenge.length>2048) {
+    throw new HttpError(403,"Completa la verificación.","challenge_required");
+  }
+  await consume(env,"native:attempt:"+ip,8,900);
+  await consume(env,"native:hour",150,3600);
+  if (!await verifyTurnstile(request,env,challenge,"signup")) {
+    throw new HttpError(403,"Repite la verificación.","challenge_failed");
+  }
+  // Siteverify replay detection is eventually consistent. Reserve the digest locally too.
+  await consume(env,"native:challenge:"+await sha256(challenge),1,600);
+  const db=env.WEBMAIL_DB;
+  const id=crypto.randomUUID(), mailbox=crypto.randomUUID(), now=new Date().toISOString();
+  const record=await hashPassword(password,passwordIterations(env));
+  const codes=generateRecoveryCodes(5);
+  const recovery=await Promise.all(codes.map(async code=>db.prepare(
+    "INSERT INTO recovery_codes(id,user_id,code_hash,created_at) VALUES(?,?,?,?)"
+  ).bind(crypto.randomUUID(),id,await hashRecoveryCode(code),now)));
+
+  // A failed reservation violates the NOT NULL guard, rolling back every row in the batch.
+  function quota(bucket:string,limit:number) {
+    return db.prepare(`INSERT INTO signup_rate_buckets(bucket,attempts,expires_at) VALUES(?,1,?)
+      ON CONFLICT(bucket) DO UPDATE SET
+        attempts=CASE WHEN expires_at<=? THEN 1 WHEN attempts<? THEN attempts+1 ELSE NULL END,
+        expires_at=CASE WHEN expires_at<=? THEN excluded.expires_at ELSE expires_at END`)
+      .bind(bucket,new Date(Date.now()+86400000).toISOString(),now,limit,now);
+  }
+  try {
+    await db.batch([
+      quota("native:day:"+ip,2),quota("native:day",15),
+      db.prepare(`INSERT INTO users(id,login,email,display_name,password_hash,password_salt,password_iterations,
+          global_role,status,must_change_password,created_at,updated_at)
+        VALUES(?,CASE WHEN (SELECT COUNT(*) FROM tenant_signups WHERE verified_contact_hash LIKE 'native:%')>=100
+          THEN NULL ELSE ? END,CASE WHEN EXISTS(SELECT 1 FROM mailbox_aliases WHERE address=? COLLATE NOCASE)
+          OR EXISTS(SELECT 1 FROM messages WHERE mailbox=?)
+          OR EXISTS(SELECT 1 FROM users WHERE login=? COLLATE NOCASE)
+          OR EXISTS(SELECT 1 FROM mailboxes m WHERE m.local_part=? COLLATE NOCASE
+              AND NOT EXISTS(SELECT 1 FROM tenant_signups t WHERE t.mailbox_id=m.id))
+          THEN NULL ELSE ? END,?,?,?,?,'user','active',0,?,?)`)
+        .bind(id,address,address,address,local,local,address,local,record.hash,record.salt,record.iterations,now,now),
+      db.prepare(`INSERT INTO mailboxes(id,local_part,address,status,plus_addressing,created_by_user_id,created_at,updated_at)
+        VALUES(?,?,?,'active',1,?,?,?)`).bind(mailbox,local,address,id,now,now),
+      db.prepare(`INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at)
+        VALUES(?,?,'owner',?,?)`).bind(mailbox,id,now,now),
+      db.prepare(`INSERT INTO mailbox_provisioning(id,mailbox_id,provider,mode,status,attempt_count,created_at,updated_at)
+        VALUES(?,?,'cloudflare_email_routing','catch_all','active',0,?,?)`).bind(crypto.randomUUID(),mailbox,now,now),
+      // Distinct namespace for accounts without an external contact. Never a verified email.
+      db.prepare(`INSERT INTO tenant_signups(user_id,mailbox_id,tenant_domain,verified_contact_hash,created_at)
+        VALUES(?,?,?,?,?)`).bind(id,mailbox,domain,"native:"+id,now),
+      ...recovery,
+      db.prepare(`INSERT INTO audit_logs(id,actor_user_id,action,resource_type,resource_id,metadata_json,ip_hash,created_at)
+        VALUES(?,?,'auth.individual_signup','user',?,'{}',?,?)`).bind(crypto.randomUUID(),id,id,ip,now)
+    ]);
+  } catch (err) {
+    const reason=String(err);
+    if (reason.includes("users.login") && !reason.includes("UNIQUE")) throw new HttpError(429,"Se alcanzó la capacidad de registro.","signup_capacity");
+    if (reason.includes("signup_rate_buckets.attempts")) throw new HttpError(429,"Límite de altas alcanzado. Inténtalo mañana.","signup_rate_limit");
+    if (/UNIQUE constraint|users\.email/.test(reason)) throw new HttpError(409,"Elige otra dirección.","address_unavailable");
+    throw new HttpError(503,"No se pudo completar el registro.","signup_error");
+  }
+  return json({address,codes},201);
+}

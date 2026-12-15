@@ -1,0 +1,13 @@
+.registration.auth-view:not([hidden]) { align-items: safe center; }
+.registration .hosting-auth-layout { min-height: auto; }
+.registration .auth-form { gap: 12px; }
+.address-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(158px,1fr); gap: 10px; }
+.address-fields label { min-width: 0; }
+.registration small, .registration .auth-help { color: var(--text-secondary); line-height: 1.45; margin: 0; }
+#signup-status { margin-block: 16px; }
+#back { display: inline-block; margin-top: 16px; }
+#challenge { min-width: 0; }
+#created { overflow-wrap: anywhere; color: var(--accent-hover); font-weight: 650; }
+#codes { padding: 14px; text-align: center; line-height: 1.8; font-size: 16px; background: var(--surface-subtle); border-radius: 10px; white-space: pre-wrap; user-select: all; }
+#continue { margin-top: 16px; width: 100%; }
+@media (max-width:440px) { .address-fields { grid-template-columns: 1fr; } }

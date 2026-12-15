@@ -1289,6 +1289,7 @@
         "\nVerifica el destino antes de compartir información. ¿Preparar respuesta?"
       )) return;
     }
+    byId("internal-help").hidden = !state.session?.internalOnly;
     state.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearComposer();
     state.composeRequestId = uniqueId();
@@ -1568,7 +1569,7 @@
       const sso = config && config.sso;
       if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
       const signupLink = byId("signup-link");
-      if (signupLink) signupLink.hidden = !(sso?.enabled && Array.isArray(config.signup?.domains) && config.signup.domains.length);
+      if (signupLink) signupLink.hidden = !config.individual?.domains?.length && !(sso?.enabled && Array.isArray(config.signup?.domains) && config.signup.domains.length);
       const turnstile = config && config.turnstile;
       if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
       elements.turnstileContainer.hidden = false;
@@ -2657,7 +2658,7 @@
     setAuthMessage("");
     byId("recovery-domain").value = byId("login-domain").value;
     elements.recoveryIdentifier.value = elements.loginIdentifier.value;
-    setAuthPanel("recovery", "Recuperar acceso", "Usa uno de los códigos entregados previamente por un administrador.");
+    setAuthPanel("recovery", "Recuperar acceso", "Usa uno de los códigos que guardaste al crear tu cuenta o que te entregó el administrador.");
   });
   elements.authBackLogin.addEventListener("click", () => showLogin(""));
   elements.setupBackLogin.addEventListener("click", () => {

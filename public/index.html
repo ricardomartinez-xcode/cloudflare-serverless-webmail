@@ -14,7 +14,7 @@
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
     <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261215a" defer></script>
+    <script src="/app.js?v=20261215b" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -67,7 +67,7 @@
           <div id="turnstile-container" hidden></div>
           <button class="primary-button auth-submit" id="login-submit" type="submit">Iniciar sesión</button>
           <button class="text-button auth-link" id="show-recovery" type="button">Usar un código de recuperación</button>
-          <a class="text-button auth-link" id="signup-link" href="/signup.html" hidden>Crear una cuenta</a>
+          <a class="text-button auth-link" id="signup-link" href="/signup" hidden>Crear cuenta individual</a>
           <p class="auth-help">¿No puedes entrar? Usa un código de recuperación o solicita un enlace seguro al administrador. El correo de un buzón no siempre es un usuario de acceso.</p>
         </form>
 
@@ -307,6 +307,7 @@
             <button class="text-button cc-toggle" id="cc-toggle" type="button" aria-expanded="false" aria-controls="optional-recipients">CC / CCO</button>
           </div>
           <p class="field-help" id="recipient-help">Separa varios destinatarios con comas.</p>
+          <p class="field-help" id="internal-help" hidden>Esta cuenta solo puede enviar a buzones de RelNets Mail.</p>
 
           <div class="optional-recipients" id="optional-recipients" hidden>
             <div class="field">

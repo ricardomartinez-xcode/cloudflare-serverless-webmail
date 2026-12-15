@@ -1,3 +1,4 @@
+import { testIndividual } from "./test-individual.mjs";
 import { verifyPrivacyPanel } from "./test-privacy-ui.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -41,6 +42,7 @@ try {
   browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   await verifyRestoredMail(origin,browser);
   for (const width of [390, 1280]) {
+    await testIndividual(browser,origin,width);
     const page = await browser.newPage({viewport:{width,height:844}});
     const errors = [];
     page.on("pageerror", err => errors.push([err.name, err.stack?.match(/\.js:\d+:\d+/)?.[0]]));

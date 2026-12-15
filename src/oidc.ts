@@ -1,6 +1,8 @@
 import { establishOidcSession, createSetupToken, writeAudit, requestIpHash } from "./auth";
 import { provisionSignup, readSignup } from "./tenant-signup";
-import { HttpError } from "./utils";
+import { linkIdentity, linkNonce, linkStatus, unlinkIdentity } from "./oidc-link";
+import type { Principal } from "./types";
+import { HttpError, json } from "./utils";
 
 /**
  * Server-side OpenID Connect authorization-code flow for Relnets Mail.
@@ -22,6 +24,7 @@ type Claims = {
   exp?: number;
   iat?: number;
   nbf?: number;
+  auth_time?: number;
 };
 
 function base64url(data: Uint8Array): string {
@@ -54,7 +57,7 @@ function config(env: Env): { issuer: string; clientId: string; secret: string } 
   if (!issuer || !clientId || !secret) return null;
   const url = new URL(issuer);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
-    url.hostname !== "sso.relnets.com" || url.pathname !== "/realms/relnets-mail") {
+    url.origin !== "https://sso.relnets.com" || url.pathname !== "/realms/relnets-mail") {
     throw new HttpError(503, "OIDC issuer misconfigured", "oidc_issuer_invalid");
   }
   return { issuer, clientId, secret };
@@ -79,10 +82,10 @@ function clearCookie(): string {
   return cookie(OIDC_STATE_COOKIE, "", 0);
 }
 
-async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeof config>>, signup: string | null = null): Promise<Response> {
+async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeof config>>, signup: string | null = null, link?: Principal): Promise<Response> {
   const state = randomSecret();
   const verifier = randomSecret();
-  const nonce = randomSecret();
+  const nonce = link ? await linkNonce(link,state) : randomSecret();
   const now = new Date();
   const expires = new Date(now.getTime() + STATE_TTL_SECONDS * 1000).toISOString();
   await env.WEBMAIL_DB.prepare(
@@ -93,7 +96,8 @@ async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeo
   authorize.searchParams.set("redirect_uri", CALLBACK_URL);
   authorize.searchParams.set("response_type", "code");
   authorize.searchParams.set("scope", "openid email profile");
-  if (signup) authorize.searchParams.set("prompt", "login");
+  if (link) authorize.searchParams.set("max_age","0");
+  if (signup || link) authorize.searchParams.set("prompt", "login");
   authorize.searchParams.set("state", state);
   authorize.searchParams.set("nonce", nonce);
   authorize.searchParams.set("code_challenge", await sha256(verifier));
@@ -104,6 +108,10 @@ async function begin(request: Request, env: Env, c: NonNullable<ReturnType<typeo
     "Referrer-Policy": "no-referrer",
     "Set-Cookie": cookie(OIDC_STATE_COOKIE, state, STATE_TTL_SECONDS)
   });
+  if (link) {
+    headers.delete("Location");
+    return Response.json({authorize:authorize.toString()},{headers});
+  }
   return new Response(null, { status: 302, headers });
 }
 
@@ -112,12 +120,12 @@ async function verifyIdToken(idToken: string, c: NonNullable<ReturnType<typeof c
   if (parts.length !== 3) throw new HttpError(401, "Invalid identity token", "oidc_token_invalid");
   const header = JSON.parse(new TextDecoder().decode(decodeBase64url(parts[0]))) as { alg?: string; kid?: string; typ?: string };
   const claims = JSON.parse(new TextDecoder().decode(decodeBase64url(parts[1]))) as Claims;
-  if (header.alg !== "RS256" || !header.kid || !claims.sub || !claims.nonce ||
+  if (header.alg !== "RS256" || !header.kid || typeof claims.sub !== "string" || !/^[!-~]{1,255}$/.test(claims.sub) || !claims.nonce ||
     claims.iss !== c.issuer || claims.nonce !== nonce) {
     throw new HttpError(401, "Identity token rejected", "oidc_claims_invalid");
   }
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audience.includes(c.clientId) || (audience.length > 1 && claims.azp !== c.clientId)) {
+  if (!audience.includes(c.clientId) || ((audience.length > 1 || claims.azp !== undefined) && claims.azp !== c.clientId)) {
     throw new HttpError(401, "Identity token audience mismatch", "oidc_audience_invalid");
   }
   const seconds = Math.floor(Date.now() / 1000);
@@ -200,6 +208,12 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
   const token = await exchange.json<{ id_token?: string; token_type?: string }>();
   if (!token.id_token) throw new HttpError(401, "SSO ID token missing", "oidc_token_missing");
   const claims = await verifyIdToken(token.id_token, c, saved.nonce);
+  if (saved.nonce.startsWith("link.")) {
+    await linkIdentity(request,env,c.issuer,claims.sub!,claims.email!,saved.nonce,state,claims.auth_time);
+    return new Response(null,{status:303,headers:{
+      "Location":"/?sso_link=complete","Cache-Control":"no-store","Referrer-Policy":"no-referrer","Set-Cookie":clearCookie()
+    }});
+  }
   const userId = saved.signup_address
     ? await provisionSignup(env, c.issuer, claims.sub!, claims.email!, saved.signup_address)
     : await resolveUser(env, c.issuer, claims);
@@ -211,7 +225,7 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
     headers.append("Set-Cookie", clearCookie());
     return new Response(null, { status: 303, headers });
   }
-  const session = await establishOidcSession(request, env, userId);
+  const session = await establishOidcSession(request, env, userId, c.issuer, claims.sub!);
   const headers = new Headers({ "Location": "/", "Cache-Control": "no-store" });
   headers.append("Set-Cookie", session.cookie);
   headers.append("Set-Cookie", clearCookie());
@@ -234,4 +248,20 @@ export async function handleOidcRequest(request: Request, env: Env): Promise<Res
     headers.append("Set-Cookie", clearCookie());
     return new Response(null, { status: 303, headers });
   }
+}
+
+export async function accountOidc(request: Request, env: Env, principal: Principal): Promise<Response> {
+  if (new URL(request.url).origin !== "https://mail.relnets.com") return json({error:"Origen no permitido."},403);
+  const c = config(env);
+  const status = await linkStatus(env,principal,!!c);
+  if (request.method === "GET") return json(status);
+  if (!status.fresh || !status.action) return json({error:"Se requiere un inicio reciente con contraseña."},403);
+  if (request.method === "DELETE" && status.action === "unlink") {
+    await unlinkIdentity(request,env,principal);
+    return json({ok:true});
+  }
+  if (request.method === "POST" && c && status.action === "link") {
+    return begin(request,env,c,null,principal);
+  }
+  return json({error:"Operación no permitida."},405);
 }

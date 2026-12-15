@@ -41,6 +41,8 @@ export async function verifyPrivacyPanel(page, origin, width) {
     {current:false, device:"Firefox · Linux", id:"first", createdAt:time, lastSeenAt:time},
     {current:false, device:"Chrome · Android", id:"second", createdAt:time, lastSeenAt:time}
   ];
+  let sso = {enabled:false,linked:false,action:null,fresh:false};
+  await page.route(origin + "/api/account/oidc", route => route.fulfill({json:sso}));
   const revocations = [];
   let offline = false;
   await page.route(origin + "/api/account/sessions", route => {
@@ -67,6 +69,11 @@ export async function verifyPrivacyPanel(page, origin, width) {
   assert.equal(await page.locator("#privacy-choices input:checked").inputValue(),"balanced");
   await page.locator("#show-sessions").click();
   await page.getByText("Esta sesión · Safari · iOS").waitFor({timeout:5000});
+  await page.getByText(/acceso centralizado está desactivado/).waitFor({timeout:5000});
+  assert.ok(await page.locator("#oidc-action").isHidden());
+  sso = {enabled:true,linked:false,action:"link",fresh:true};
+  await page.locator("#session-refresh").click();
+  await page.getByRole("button",{name:"Vincular RelNets SSO",exact:true}).waitFor({timeout:5000});
   assert.equal(await page.locator("#session-list .current-session button").count(),0);
   assert.equal(await page.locator("#session-list li").count(),3);
   assert.ok(await page.getByText("Intento de acceso fallido").isVisible());

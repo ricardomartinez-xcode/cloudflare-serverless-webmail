@@ -14,7 +14,7 @@
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
     <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261214e" defer></script>
+    <script src="/app.js?v=20261215a" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -426,6 +426,11 @@
         <p id="session-status" role="status" tabindex="-1"></p>
         <ul id="session-list" aria-label="Sesiones activas"></ul>
         <button type="button" id="revoke-others" class="secondary-button" hidden>Cerrar las demás sesiones</button>
+        <section aria-labelledby="oidc-title">
+          <h3 id="oidc-title">RelNets SSO</h3>
+          <p class="session-hint" id="oidc-status" role="status"></p>
+          <button id="oidc-action" type="button" class="secondary-button" hidden></button>
+        </section>
         <section id="recent-security" aria-labelledby="activity-heading" hidden>
           <h3 id="activity-heading">Actividad reciente</h3>
           <ol id="security-activity"></ol>

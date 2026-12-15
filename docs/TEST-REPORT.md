@@ -155,3 +155,7 @@ Cloudflare publicó automáticamente a5b44de2-bc4b-420e-b06b-84a88839f1f9 al 100
 Antes de revertir, verificar que producción sigue en esa versión. Si cambió, coordinar con el responsable del despliegue posterior. Versión previa f3cae2d8-c2ef-400e-a7c2-1e91c35a5fba. Repetir los controles públicos tras cualquier cambio.
 
 La primera ejecución posterior a la fusión en main (49397333531) agotó el tiempo esperando el campo del diálogo OpenPGP tras entrar y abrir el redactor. La causa no quedó confirmada. En la rama de evidencia se espera el foco que openComposer programa en el siguiente cuadro, se comprueba el cuerpo sintético y se espera el diálogo antes de rellenar la frase. Así se distingue el fallo de apertura de un fallo de entrada y se evita pasar la frase al controlador de pruebas si el diálogo no está visible.
+
+## 2026-12-15 · Vinculación OIDC
+
+Primera ejecución local de test/oidc-link.integration.test.ts aprobada con claves efímeras y proveedor simulado. Incluye mismo correo sin vínculo, CSRF, sesión equivocada, callback repetido, dominio distinto, firma RS256, acceso posterior y desvinculación con cierre de otras sesiones. La suite del PR añade administrador, solicitud pendiente tras revocación, sesión antigua y estado visual en scripts/test-privacy-ui.mjs. Confirmar el resultado final en Actions. No se hicieron pruebas con credenciales reales. Pendiente validar el cliente de Keycloak, la política de MFA del proveedor y auth_time antes de activar SSO.

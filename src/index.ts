@@ -1,3 +1,4 @@
+import { nativeSignup, nativeDomains } from "./native-signup";
 import { mailDomains } from "./domains";
 import { imageProxy } from "./image-proxy";
 import { runEngineProbe } from "./mail-engine";
@@ -122,7 +123,9 @@ async function handleFetch(
   }
 
   if (url.pathname === "/api/auth/config" && request.method === "GET") {
+    const individual = nativeDomains(env);
     return json({
+      individual: {domains:individual,siteKey:individual.length ? env.TURNSTILE_SITE_KEY : ""},
       turnstile: {
         enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
         siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
@@ -135,6 +138,7 @@ async function handleFetch(
     });
   }
 
+  if (url.pathname === "/api/auth/signup") return nativeSignup(request,env);
   const oidcResponse = await handleOidcRequest(request, env);
   if (oidcResponse) return oidcResponse;
 

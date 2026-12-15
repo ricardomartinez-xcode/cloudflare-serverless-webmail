@@ -9,8 +9,8 @@ export interface InternalRecipient {
 }
 
 /** Only explicitly configured, hosted domains are eligible. Never relay an unknown local address. */
-export async function planInternalMail(env: Env, recipients: string[]): Promise<InternalRecipient[] | null> {
-  if (env.INTERNAL_MAIL_ENABLED !== "true") return null;
+export async function planInternalMail(env: Env, recipients: string[], internalOnly = false): Promise<InternalRecipient[] | null> {
+  if (!internalOnly && env.INTERNAL_MAIL_ENABLED !== "true") return null;
   const domains = String((env as Env & {MAIL_DOMAINS?: string}).MAIL_DOMAINS || env.MAIL_DOMAIN || "")
     .split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
   const local = recipients.filter(a => domains.some(d => isDomainAddress(a,d)));

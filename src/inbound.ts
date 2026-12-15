@@ -1,3 +1,4 @@
+import { individualOverQuota } from "./individual-quota";
 import PostalMime from "postal-mime";
 import type { ParsedAttachment, StoredBody } from "./types";
 import { resolveActiveRecipient } from "./authorization";
@@ -117,7 +118,8 @@ export async function storeInboundMessage(
   const overDomainQuota = (usage?.domain_hour ?? 0) >= INBOUND_DOMAIN_HOURLY_LIMIT;
   const overStorageQuota =
     (usage?.mailbox_day_bytes ?? 0) + message.rawSize > INBOUND_MAILBOX_DAILY_BYTES_LIMIT;
-  if (overMessageQuota || overSenderQuota || overDomainQuota || overStorageQuota) {
+  if (overMessageQuota || overSenderQuota || overDomainQuota || overStorageQuota ||
+      await individualOverQuota(env,resolvedMailbox.id,message.rawSize)) {
     message.setReject("Mailbox temporarily over quota");
     return;
   }

@@ -2,7 +2,7 @@ import { requestIpHash, securityIdentifier, validateUserEmail } from "./auth";
 import { routingMode, validateLocalPart } from "./authorization";
 import { HttpError, checkSameOrigin } from "./utils";
 
-const RESERVED = new Set(["admin","administrator","root","postmaster","abuse","security","support","help","hostmaster","webmaster","mailer-daemon","mail","noreply","no-reply","billing","finance","legal","info","contact","contacto","soporte","ventas","sales","sso","auth","relnets","relead"]);
+export const RESERVED = new Set(["admin","administrator","root","postmaster","abuse","security","support","help","hostmaster","webmaster","mailer-daemon","mail","noreply","no-reply","billing","finance","legal","info","contact","contacto","soporte","ventas","sales","sso","auth","relnets","relead"]);
 export function signupDomains(env: Env): string[] {
   if (String(env.MAIL_SIGNUP_ENABLED) !== "true" || String(env.EMAIL_ROUTING_MODE) !== "catch_all") return [];
   const allowed = String(env.MAIL_DOMAINS || env.MAIL_DOMAIN).toLowerCase().split(",").map(x=>x.trim());
@@ -14,7 +14,7 @@ export function signupAddress(env: Env, local: unknown, domain: unknown): string
   if (typeof domain !== "string" || !signupDomains(env).includes(domain)) throw new HttpError(403,"Registro no disponible","signup_disabled");
   return part+"@"+domain;
 }
-async function consume(env: Env, bucket: string, limit: number, ttl: number, amount=1): Promise<void> {
+export async function consume(env: Env, bucket: string, limit: number, ttl: number, amount=1): Promise<void> {
   if (!Number.isSafeInteger(amount) || amount<1 || amount>limit) throw new HttpError(429,"Límite temporal alcanzado","signup_rate_limit");
   const now = new Date().toISOString();
   const expires = new Date(Date.now()+ttl*1000).toISOString();

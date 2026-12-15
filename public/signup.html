@@ -6,22 +6,58 @@
 <title>Crear cuenta · RelNets Mail</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/hosting.css">
-<script src="/signup.js" defer></script>
+<script src="/signup.js?v=20261215b" defer></script>
+<link rel="stylesheet" href="/signup.css">
 </head>
 <body>
-<main class="auth-view">
+<main class="auth-view registration">
 <div class="hosting-auth-layout">
+<aside class="hosting-intro" aria-label="Cuenta individual">
+  <div class="hosting-brand"><img src="/brand/relnets-mark.png" alt="" width="48" height="48"><span>RELNETS <small>MAIL</small></span></div>
+  <p class="hosting-kicker">CUENTA INDIVIDUAL</p>
+  <h2>Tu dirección.<br>Tu propio buzón.</h2>
+  <p>Elige tu dominio y crea tu contraseña. No necesitas otro correo ni una invitación.</p>
+  <div class="hosting-features"><span>Buzón personal independiente</span><span>Acceso desde móvil y escritorio</span><span>Recuperación con códigos de un solo uso</span></div>
+  <footer>Relnets Digital Solutions</footer>
+</aside>
 <section class="auth-card" aria-labelledby="signup-title">
 <header class="auth-brand"><div class="brand-mark"><img src="/brand/relnets-mark.png" alt=""></div><div><p class="eyebrow">RelNets Mail</p><h1 id="signup-title">Crea tu correo</h1></div></header>
-<p class="auth-intro">Elige tu dirección. Verifica tu identidad con RelNets SSO utilizando un correo externo que ya controles.</p>
-<p id="signup-status" role="status">Consultando disponibilidad…</p>
+<p id="signup-status" class="auth-intro" role="status">Consultando disponibilidad…</p>
+<form class="auth-form" id="individual" method="post" action="/api/auth/signup" hidden>
+  <div class="address-fields">
+    <label class="auth-field"><span>Usuario</span>
+      <input id="local" required minlength="4" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="name-help" placeholder="tu.nombre">
+    </label>
+    <label class="auth-field"><span>Dominio</span><select id="domain" required></select></label>
+  </div>
+  <small id="name-help">De 4 a 32 caracteres. Empieza con una letra y usa letras sin acentos, números, punto, guion o guion bajo.</small>
+  <label class="auth-field"><span>Contraseña</span>
+    <input id="password" required type="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Al menos 12 caracteres">
+  </label>
+  <label class="auth-field"><span>Confirma tu contraseña</span>
+    <input id="confirm" required type="password" autocomplete="new-password" minlength="12" maxlength="256">
+  </label>
+  <p class="auth-help">Tu buzón incluye 20 MiB de capacidad estimada. Puedes recibir correo de cualquier dominio. Por ahora, solo podrás enviar a otros buzones de RelNets Mail.</p>
+  <div id="challenge"></div>
+  <p class="form-error" id="signup-error" role="alert" hidden></p>
+  <button id="create" class="primary-button auth-submit" type="submit" disabled>Crear cuenta</button>
+</form>
+<section id="recovery" hidden>
+  <p id="created" tabindex="-1"></p>
+  <p>Guarda estos cinco códigos en tu gestor de contraseñas. Cada uno permite recuperar el acceso una vez. No podrás volver a verlos.</p>
+  <pre id="codes"></pre>
+  <button id="copy" class="secondary-button" type="button">Copiar códigos</button>
+  <p id="copy-status" role="status"></p>
+  <label><input id="saved" type="checkbox"> Ya guardé mis códigos</label>
+  <button id="continue" type="button" class="primary-button auth-submit" disabled>Iniciar sesión</button>
+</section>
 <form class="auth-form" id="signup-form" method="post" action="/api/auth/oidc/signup" hidden>
 <label class="auth-field"><span>Nombre de usuario</span><input name="localPart" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*[a-zA-Z0-9]" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu.nombre"></label>
 <label class="auth-field"><span>Dominio</span><select name="domain" id="signup-domain" required></select></label>
 <p class="auth-help">La dirección se asigna únicamente tras verificar la identidad. Una cuenta existente no se vincula ni se sustituye automáticamente.</p>
 <button class="primary-button auth-submit" type="submit">Continuar con RelNets SSO</button>
 </form>
-<a class="text-button auth-link" href="/">Volver a iniciar sesión</a>
+<a id="back" class="text-button auth-link" href="/">Volver a iniciar sesión</a>
 </section></div>
 </main>
 </body>

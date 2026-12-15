@@ -56,7 +56,7 @@ def settings_checks(config, remote):
     variables = {b['name']: b['text'] for b in bindings if b['type'] == 'plain_text'}
     secrets = {b['name'] for b in bindings if b['type'] == 'secret_text'}
     required = {'AUTH_ENCRYPTION_KEY'}
-    if config['vars'].get('AUTH_TURNSTILE_ENABLED') == 'true':
+    if config['vars'].get('AUTH_TURNSTILE_ENABLED') == 'true' or config['vars'].get('NATIVE_SIGNUP_DOMAINS'):
         required.add('TURNSTILE_SECRET_KEY')
     if config['vars'].get('EMAIL_ROUTING_MODE') == 'explicit_rules':
         required.add('CLOUDFLARE_EMAIL_ROUTING_TOKEN')

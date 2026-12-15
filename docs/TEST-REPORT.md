@@ -159,3 +159,17 @@ La primera ejecución posterior a la fusión en main (49397333531) agotó el tie
 ## 2026-12-15 · Vinculación OIDC
 
 Primera ejecución local de test/oidc-link.integration.test.ts aprobada con claves efímeras y proveedor simulado. Incluye mismo correo sin vínculo, CSRF, sesión equivocada, callback repetido, dominio distinto, firma RS256, acceso posterior y desvinculación con cierre de otras sesiones. La suite del PR añade administrador, solicitud pendiente tras revocación, sesión antigua y estado visual en scripts/test-privacy-ui.mjs. Confirmar el resultado final en Actions. No se hicieron pruebas con credenciales reales. Pendiente validar el cliente de Keycloak, la política de MFA del proveedor y auth_time antes de activar SSO.
+
+## 2026-12-15 · Registro abierto del PR 39
+
+[CI del candidato a84b082](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49510402780) aprobó 91 pruebas de Worker en 14 archivos, 11 de Mail Engine y 7 del verificador. El ensayo de empaquetado generó 1006,87 KiB y 203,11 KiB comprimidos. La auditoría npm de dependencias de producción devolvió cero alertas. Se confirmó la existencia de un marcador D1 Time Travel y ambas rutas catch-all apuntando al Worker. No se restauró la base real.
+
+| Prueba | Evidencia y resultado |
+| --- | --- |
+| Registro, contraseña y recuperación | test/native-signup.integration.test.ts aprobó el acceso por dominio y el rechazo de contraseña o código de otra cuenta, además del rechazo de un código ya usado. |
+| Privacidad de los buzones | Dos altas con el mismo nombre en dominios distintos obtuvieron dos buzones diferentes. La consulta cruzada devolvió 403. |
+| Conflictos y abuso | Se rechazaron origen ajeno, elevación de rol, alias, nombres reservados, desafío reutilizado y altas extra. Dos registros concurrentes de una dirección devolvieron un 201 y un 409. El primer intento local de esta prueba alcanzaba el límite de la prueba anterior. Se aislaron los contadores sintéticos. |
+| Entrega y consumo | El envío interno se aceptó. Se rechazaron correo externo y una entrega sobre la cuota simulada. No se utilizaron destinatarios externos reales. |
+| Interfaz | scripts/test-individual.mjs y scripts/test-staging.mjs aprobaron el flujo en Chromium a 390 y 1280 px, incluida la confirmación de códigos. Este caso simula tanto el formulario remoto como el desafío. La integración del Worker usa D1 local con Siteverify simulado. |
+
+Pendientes de validación independiente una alta humana con un desafío real, entrega externa entrante y consumo sostenido. No almacenar en el informe direcciones de personas, contraseñas, códigos o respuestas completas del proveedor.

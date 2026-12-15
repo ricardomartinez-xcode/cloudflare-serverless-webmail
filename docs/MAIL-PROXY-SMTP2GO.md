@@ -25,3 +25,15 @@ Before activation, the operator must review exact hostnames and vetted public IP
 
 ### Synthetic pilot
 `enable-image-pilot.sh` is an administrator-only, single-use pilot for `httpbin.org/image/png`, pinned to a verified IPv4 address. It validates the installed root-owned code, current DNS and public route, applies the dedicated firewall and cgroup allowlist, confirms local and non-443 denial, verifies an actual PNG through the socket, then updates the unprivileged Mail Engine with only that host enabled. Failure stops the socket and restores the initial deny rules; an engine failure restores its previous files. The Cloudflare user-mail feature remains off. The admin-only "Comprobar proxy de imágenes" button performs a fixed synthetic test, capped at three per UTC day. No private message, user URL, or secret is returned. Do not rely on the pilot host as a production image service; broader hostname approval and pin rotation are separate operational tasks.
+
+
+### Pilot retry after a refused connection
+On 15 December the first pilot reached the socket, but systemd reported
+`Too many incoming connections (1), dropping connection` on a subsequent
+synthetic request before the preceding service instance had deactivated.
+The rollback restored an empty allowlist and stopped the socket. The corrected
+installer accepts that safe stopped state and polls systemd's NConnections
+before and after each synthetic request, with an eight-second deadline.
+MaxConnections=1, UID firewall, IP pin, port restrictions and resource limits
+are unchanged. Do not raise the connection cap to work around this race.
+No private content is retried automatically.

@@ -15,7 +15,11 @@ test "$(sha256sum "$worker/engine.py" | cut -d' ' -f1)" = 3c2902be5103d9fc023464
 test "$(sha256sum "$worker/image_worker.py" | cut -d' ' -f1)" = 13239603de694bebd03bc048937449ae107bcd696bff63127af98510251da81d
 test "$(sha256sum /etc/systemd/system/relnets-mail-image@.service | cut -d' ' -f1)" = 40295040080fcfa13d45ddcf989f00af5f6e5a1a2516ee49a8b8eba9b1e654c8
 systemctl is-active --quiet relnets-mail-image-firewall.service
-systemctl is-active --quiet relnets-mail-image.socket
+# A failed pilot deliberately stops the socket. Permit that safe state on retry.
+systemctl is-enabled --quiet relnets-mail-image.socket
+state="$(systemctl show relnets-mail-image.socket -p ActiveState --value)"
+case "$state" in active|inactive) ;; *) echo "Unexpected socket state: $state" >&2; exit 1;; esac
+test "$(systemctl show relnets-mail-image.socket -p NConnections --value)" = 0
 nft list table inet relnets_mail_image >/dev/null
 # Verify current DNS, route, and public address. The worker itself does not use DNS.
 python3 - "$host" "$ip" <<'PY'
@@ -86,8 +90,19 @@ print("Dedicated UID: local TCP and non-443 access denied")
 PY
 systemctl start relnets-mail-image.socket
 runuser -u relnets -- /usr/bin/python3 -I - <<'PY'
-import socket,hashlib
+import socket,hashlib,subprocess,time
+def wait_idle():
+    # Accept=yes retains the connection slot until systemd reaps its service.
+    # Receiving a complete response does not itself release MaxConnections=1.
+    deadline=time.monotonic()+8
+    while time.monotonic()<deadline:
+        result=subprocess.check_output(["systemctl","show","relnets-mail-image.socket",
+                                        "-p","NConnections","--value"],text=True,timeout=2).strip()
+        if result=="0":return
+        time.sleep(.1)
+    raise RuntimeError("Image worker did not release its single connection slot")
 def req(url):
+    wait_idle()
     b=url.encode()
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
         s.settimeout(20);s.connect("/run/relnets-mail-image.sock");s.sendall(len(b).to_bytes(4,"big")+b)
@@ -95,12 +110,14 @@ def req(url):
             head=f.read(4);assert len(head)==4
             n=int.from_bytes(head,"big");assert 0<=n<=2097152
             out=f.read(n);assert len(out)==n
-            return out
+    wait_idle()
+    return out
 for bad in ["https://images.example.test/test.png","https://127.0.0.1/test.png","http://httpbin.org/image/png","https://httpbin.org:8443/image/png"]:
     assert req(bad)==b"", "Unapproved destination not rejected"
 out=req("https://httpbin.org/image/png")
 assert out.startswith(b"\x89PNG\r\n\x1a\n")
 print("Isolated image pilot:",len(out),"bytes; sha256",hashlib.sha256(out).hexdigest())
+print("All sequential test connections released their single service slot.")
 PY
 nft list table inet relnets_mail_image
 # Update the existing unprivileged engine only after the isolated socket passes.

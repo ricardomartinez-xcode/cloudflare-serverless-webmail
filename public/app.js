@@ -2069,6 +2069,17 @@
     finally{smtpProbeButton.disabled=false;}
   });
 
+  const imageProbe=byId("image-proxy-probe"),imageProbeStatus=byId("image-proxy-probe-status");
+  imageProbe.addEventListener("click",async ()=>{
+    imageProbe.disabled=true;
+    imageProbeStatus.textContent="Comprobando imagen sintética (sin correos reales)…";
+    try{
+      const report=await apiFetch("/api/admin/image-proxy",{method:"POST",body:JSON.stringify({})});
+      imageProbeStatus.textContent=report.ok?"Proxy verificado · "+report.bytes+" bytes.":"Diagnóstico fallido · HTTP "+report.status+".";
+    }catch{imageProbeStatus.textContent="No se pudo comprobar el proxy.";}
+    finally{imageProbe.disabled=false;}
+  });
+
   function showAdmin() {
     if (!state.session || state.session.user.globalRole !== "admin") return;
     elements.messageColumn.hidden = true;

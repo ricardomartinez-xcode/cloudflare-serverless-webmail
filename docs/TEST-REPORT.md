@@ -182,4 +182,12 @@ Pendientes de validación independiente una alta humana con un desafío real, en
 | D1 sintético | Incluido en las 38 | De dos lotes concurrentes de 11 MiB entra uno. Se añaden 9 MiB y se rechaza un byte más. Tamaños lógicos simulados. |
 | Tipos, UI, lector, patrones de secretos | Aprobados | No cubre todos los formatos de credencial. |
 | Dependencias de ejecución y dry-run | npm audit --omit=dev sin alertas, 203.63 KiB gzip | Sin migraciones nuevas. Marcador D1 Time Travel disponible. Sin restauración de producción. |
-| Staging y navegador | Ejecutar en CI | scripts/synthetic-recovery.mjs y scripts/test-privacy-ui.mjs prueban ida y vuelta, medidor y destinos mixtos. Sin envíos externos. |
+| Staging y navegador | Aprobados en CI | scripts/synthetic-recovery.mjs y scripts/test-privacy-ui.mjs prueban ida y vuelta, medidor y destinos mixtos. Sin envíos externos. |
+
+### Cierre del PR 40
+
+El [candidato fe1d3bf](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49689708778) y [main 9006772](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49690182774) aprobaron las mismas 94 pruebas en 14 archivos de Worker, 11 de Mail Engine y 7 del verificador. También se verificaron restauración sintética, login, mensajes en ambos sentidos con dos usuarios aislados, acceso cruzado denegado, WebAuthn, registro y UI a 390 y 1280 píxeles. Los resultados locales seleccionados son parte de esa cobertura.
+
+Workers Builds completó el despliegue. scripts/verify_release.py confirmó la versión 5fc6be7c-4f05-4e21-99c7-0faa5e08a63f estable al 100 %, SHA-256 b884c2aea7ddb4afc205ec498c3d5d94a7a3ef798b9b0d331f677453c7486c44, 42/42 archivos públicos, configuración, recursos, nombres de secretos requeridos, observabilidad y tareas programadas. Documento de referencia para la garantía de confirmación conjunta de [lotes de D1](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
+
+Pruebas públicas de solo lectura en mail.relnets.com. Inicio y /health respondieron 200. /api/messages sin sesión respondió 401 con no-store. Chromium comprobó el enlace de registro, dominios en / y /signup y ausencia de desbordamiento horizontal a 390 y 1280 píxeles. Sin alta, autenticación, lectura de cuentas ni envío real en producción. No se midieron latencias de entrega externas ni facturación.

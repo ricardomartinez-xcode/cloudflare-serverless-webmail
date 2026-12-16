@@ -4,18 +4,22 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    <meta name="theme-color" content="#f1f5fa">
-    <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
-    <title>Relnets Mail</title>
+    <meta name="theme-color" content="#eff7ff">
+    <meta name="description" content="Webmail privado y administración de buzones de RelNets.">
+    <title>RelNets Mail</title>
     <link rel="stylesheet" href="/styles.css?v=20261214d">
     <link rel="stylesheet" href="/hosting.css?v=20261216a">
+    <link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/brand/mail.svg" type="image/svg+xml" sizes="any">
+    <link rel="apple-touch-icon" href="/brand/mail-touch.png">
+    <link rel="stylesheet" href="/entry.css?v=20261216a">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
     <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261216a" defer></script>
-    <script src="/hosting.js?v=20261130d" defer></script>
+    <script src="/app.js?v=20261216b" defer></script>
+    <script src="/hosting.js?v=20261216b" defer></script>
   </head>
   <body>
     <a class="skip-link" id="skip-link" href="#auth-main">Saltar al contenido</a>
@@ -24,51 +28,60 @@
       Sin conexión. Puedes consultar lo que ya está abierto y reintentar las acciones al reconectar.
     </div>
 
-    <main class="boot-view" id="boot-view" aria-label="Iniciando Relnets Mail">
+    <main class="boot-view" id="boot-view" aria-label="Iniciando RelNets Mail">
       <div class="boot-card" role="status">
-        <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
+        <div class="brand-mark" aria-hidden="true"><img src="/brand/mail.svg" alt=""></div>
         <div>
-          <strong>Relnets Mail</strong>
+          <strong>RelNets Mail</strong>
           <p>Verificando sesión segura…</p>
         </div>
       </div>
     </main>
 
     <main class="auth-view" id="auth-view" hidden>
-      <div class="hosting-auth-layout">
-      <aside class="hosting-intro" aria-label="Relnets Mail"><div class="hosting-brand"><img src="/brand/relnets-mark.png" alt="" width="48" height="48"><span>RELNETS <small>MAIL</small></span></div><p class="hosting-kicker">CORREO PROFESIONAL</p><h2>Tu correo.<br>Tu dominio.</h2><p>Un espacio para gestionar tus mensajes, buzones y cuentas con acceso independiente.</p><div class="hosting-features"><span>Correo de dominio propio</span><span>Buzones y permisos centralizados</span><span>Recuperación de cuenta segura</span></div><footer>Relnets Digital Solutions</footer></aside>
-      <section class="auth-card" id="auth-main" aria-labelledby="auth-title">
-        <header class="auth-brand">
-          <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
-          <div>
-            <p class="eyebrow">Relnets Mail</p>
-            <h1 id="auth-title" tabindex="-1">Iniciar sesión</h1>
-          </div>
+      <div class="entry-page">
+        <header class="mail-header">
+          <div class="mail-wordmark"><img src="/brand/mail.svg" alt="" width="48" height="50"><span>RelNets <b>Mail</b></span></div>
+          <nav class="entry-nav" id="entry-nav" aria-label="Acceso a RelNets Mail">
+            <a href="/" lang="en" title="Iniciar sesión" aria-current="page">Sign in</a>
+            <a href="/signup" lang="en" title="Crear cuenta" id="signup-link">Sign up</a>
+          </nav>
         </header>
-        <p class="auth-intro" id="auth-intro">Escribe tu usuario o correo completo. Para entrar con la parte anterior a @, elige el dominio de tu cuenta.</p>
+        <div class="entry-content">
+        <aside class="mail-art" aria-label="RelNets Mail">
+          <img src="/brand/mail-flight.svg" alt="" width="680" height="500">
+          <h2>Tu correo, a tu manera.</h2>
+          <p>Elige tu dirección en <strong>@relnets.com</strong> o <strong>@relead.com.mx</strong>.</p>
+        </aside>
+        <section class="auth-card" id="auth-main" aria-labelledby="auth-title">
+        <header class="auth-brand"><h1 id="auth-title" tabindex="-1">Iniciar sesión</h1></header>
+        <p class="auth-intro" id="auth-intro">Accede a tu buzón de RelNets Mail.</p>
         <p class="form-error auth-message" id="auth-message" role="alert" hidden></p>
 
-        <a class="primary-button auth-submit" id="sso-login" href="/api/auth/oidc/start" hidden>Continuar con Relnets SSO</a>
+        <a class="primary-button auth-submit" id="sso-login" href="/api/auth/oidc/start" hidden>Continuar con RelNets SSO</a>
         <form class="auth-form" id="login-form">
-          <label class="auth-field" for="login-domain" hidden>
-            <span>Dominio de acceso</span>
-            <select id="login-domain" name="domain">
-              <option value="">Usuario o correo completo</option>
-            </select>
-          </label>
           <label class="auth-field" for="login-identifier">
             <span>Correo o usuario</span>
-            <input id="login-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="usuario o correo@dominio" required>
+            <span class="entry-input"><img src="/icons/mail.svg" alt=""><input id="login-identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Correo o usuario" required></span>
           </label>
-          <label class="auth-field" for="login-password">
-            <span>Contraseña</span>
-            <span class="hosting-password"><input id="login-password" name="password" type="password" autocomplete="current-password" required><button id="hosting-password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button></span>
+          <label class="auth-field" for="login-domain" hidden>
+            <span>Dominio <small>Elígelo si usas un nombre de usuario</small></span>
+            <select id="login-domain" name="domain">
+              <option value="">Sin seleccionar</option>
+            </select>
           </label>
+          <div class="auth-field">
+            <label for="login-password">Contraseña</label>
+            <span class="entry-input">
+              <img src="/icons/lock-keyhole.svg" alt="">
+              <input id="login-password" name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+              <button id="hosting-password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" aria-controls="login-password"><img src="/icons/eye.svg" alt=""></button>
+            </span>
+          </div>
           <div id="turnstile-container" hidden></div>
           <button class="primary-button auth-submit" id="login-submit" type="submit">Iniciar sesión</button>
           <button class="text-button auth-link" id="show-recovery" type="button">Usar un código de recuperación</button>
-          <a class="text-button auth-link" id="signup-link" href="/signup" hidden>Crear cuenta individual</a>
-          <p class="auth-help">¿No puedes entrar? Usa un código de recuperación o solicita un enlace seguro al administrador. El correo de un buzón no siempre es un usuario de acceso.</p>
+          <p id="signup-prompt" class="entry-alternate" hidden>¿No tienes cuenta? <a href="/signup">Crear cuenta</a></p>
         </form>
 
         <form class="auth-form" id="setup-form" hidden>
@@ -125,15 +138,17 @@
           <button class="text-button auth-link" id="auth-back-login" type="button">Volver a iniciar sesión</button>
         </form>
       </section>
-      </div>
+        </div>
+        <footer class="entry-footer"><span>© 2026 RelNets Digital Solutions</span><span>mail.relnets.com</span></footer>
+        </div>
     </main>
 
     <div class="app-shell" id="app-shell" data-mobile-view="list" hidden>
       <aside class="sidebar" id="sidebar" aria-label="Navegación del correo">
         <div class="brand-block">
-          <div class="brand-mark" aria-hidden="true"><img src="/brand/relnets-mark.png" alt=""></div>
+          <div class="brand-mark" aria-hidden="true"><img src="/brand/mail.svg" alt=""></div>
           <div>
-            <p class="brand-name">Relnets Mail</p>
+            <p class="brand-name">RelNets <b>Mail</b></p>
             <p class="brand-subtitle">Correo profesional</p>
           </div>
           <button class="icon-button desktop-collapse" id="desktop-collapse" type="button" title="Contraer navegación" aria-label="Contraer navegación"><img src="/icons/menu.svg" alt=""></button>
@@ -247,7 +262,7 @@
       <main class="reader" id="message-reader" tabindex="-1" aria-label="Lectura del mensaje">
         <div class="reader-mobile-bar mobile-only">
           <button class="text-button" id="reader-back" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Mensajes</button>
-          <span class="reader-mobile-title">Relnets Mail</span>
+          <span class="reader-mobile-title">RelNets Mail</span>
         </div>
         <div class="reader-content" id="reader-content">
           <section class="reader-placeholder" aria-labelledby="reader-placeholder-title">
@@ -263,7 +278,7 @@
         <div class="admin-list-pane">
           <header class="admin-header">
             <div class="admin-topbar"><button class="icon-button admin-menu" id="admin-menu-button" type="button" aria-label="Abrir navegación" aria-controls="sidebar" aria-expanded="false"><img src="/icons/menu.svg" alt=""></button><button class="text-button" id="admin-back-button" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Correo</button></div>
-            <p class="eyebrow">Relnets Mail Hosting</p>
+            <p class="eyebrow">RelNets Mail</p>
             <h1 id="admin-title" tabindex="-1">Panel de administración</h1>
             <details class="hosting-overview" open><summary>Resumen del servicio</summary><div class="hosting-admin-summary" id="hosting-admin-summary" aria-label="Resumen de alojamiento"></div><button type="button" id="mail-engine-probe" class="secondary-button">Comprobar Mail Engine</button><p id="mail-engine-probe-status" role="status" aria-live="polite"></p><button type="button" id="smtp2go-probe" class="secondary-button">Comprobar SMTP2GO</button><p id="smtp2go-probe-status" role="status" aria-live="polite"></p><button type="button" id="image-proxy-probe" class="secondary-button">Comprobar proxy de imágenes</button><p id="image-proxy-probe-status" role="status" aria-live="polite"></p></details>
             <div class="admin-tabs" aria-label="Secciones administrativas">
@@ -488,6 +503,6 @@
 
     <dialog class="compact-dialog delete-dialog" id="delete-dialog" aria-labelledby="delete-title"><form id="delete-form" class="composer-form"><header class="composer-header"><h2 id="delete-title">Eliminar recurso</h2></header><div class="composer-fields"><p id="delete-description"></p><label class="auth-field"><span id="delete-label">Confirma el nombre</span><input id="delete-confirmation" autocomplete="off" spellcheck="false" required></label><p class="form-error" id="delete-error" role="alert" hidden></p></div><footer class="composer-footer"><button class="secondary-button" id="delete-cancel" type="button">Cancelar</button><button class="danger-button" id="delete-submit" type="submit" disabled>Eliminar</button></footer></form></dialog>
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <noscript>Necesitas activar JavaScript para usar Relnets Mail.</noscript>
+    <noscript>Necesitas activar JavaScript para usar RelNets Mail.</noscript>
   </body>
 </html>

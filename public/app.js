@@ -2159,6 +2159,13 @@
         :result?.status==="running"?"Diagnóstico en curso."
         :result?.status==="failed"?"Diagnóstico fallido. HTTP: "+[result.health_status,result.clean_status,result.infected_status].join(" / ")
         :"Diagnóstico no disponible.";
+      if(result?.completed_at && Number.isSafeInteger(result.completed_at)){
+        engineProbeStatus.textContent+=" Última prueba: "+new Date(result.completed_at*1000).toLocaleString()+".";
+      }
+      if(report.attempted===false){
+        engineProbeStatus.textContent+=" Resultado anterior; la nueva prueba está limitada temporalmente.";
+      }
+      engineProbeStatus.textContent+=report.scanEnabled===true?" Análisis de adjuntos habilitado.":" Análisis de adjuntos deshabilitado.";
     } catch {engineProbeStatus.textContent="No se pudo completar el diagnóstico.";}
     finally {engineProbeButton.disabled=false;}
   });
@@ -2197,6 +2204,15 @@
     try{
       const report=await apiFetch("/api/admin/image-proxy",{method:"POST",body:JSON.stringify({})});
       imageProbeStatus.textContent=report.ok?"Proxy verificado · "+report.bytes+" bytes.":"Diagnóstico fallido · HTTP "+report.status+".";
+      if(report.checkedAt && Number.isSafeInteger(report.checkedAt)){
+        imageProbeStatus.textContent+=" Consulta: "+new Date(report.checkedAt*1000).toLocaleString()+".";
+      }
+      imageProbeStatus.textContent+=report.proxyEnabled===true
+        ?" Proxy para correos habilitado."
+        :" Solo diagnóstico; proxy para correos deshabilitado.";
+      if(Number.isSafeInteger(report.approvedHostCount)){
+        imageProbeStatus.textContent+=" Dominios configurados en Worker: "+report.approvedHostCount+".";
+      }
     }catch{imageProbeStatus.textContent="No se pudo comprobar el proxy.";}
     finally{imageProbe.disabled=false;}
   });

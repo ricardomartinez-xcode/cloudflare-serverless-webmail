@@ -652,7 +652,10 @@ export async function handleAdminRequest(
 
   if (path === "/api/admin/image-proxy" && request.method==="POST") {
     await requireCsrf(request,principal);
-    return json(await probeImageProxy(env));
+    const result=await probeImageProxy(env);
+    return json({...result,checkedAt:Math.floor(Date.now()/1000),
+      proxyEnabled:env.MAIL_IMAGE_PROXY_ENABLED==="true",
+      approvedHostCount:new Set((env.MAIL_IMAGE_PROXY_HOSTS||"").split(",").map(h=>h.trim().toLowerCase()).filter(Boolean)).size});
   }
   if (path === "/api/admin/smtp2go" && request.method==="POST") {
     await requireCsrf(request,principal);
@@ -671,7 +674,7 @@ export async function handleAdminRequest(
   }
   if (path === "/api/admin/mail-engine" && request.method === "POST") {
     await requireCsrf(request,principal);
-    return json(await runEngineProbe(env));
+    return json({...await runEngineProbe(env),scanEnabled:env.MAIL_ENGINE_SCAN_ENABLED==="true"});
   }
   if (path === "/api/admin/summary" && request.method === "GET") return hostingSummary(env);
   if (path === "/api/admin/users") {

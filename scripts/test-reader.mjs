@@ -96,8 +96,12 @@ try {
       body.append(frame);
     });
     assert.deepEqual(await page.evaluate(()=>window.proxyAttempts),[]);
-    page.once("dialog",d=>d.accept());
+    await page.getByText("Dominio de imágenes: assets.test.",{exact:false}).waitFor();
+    let proxyPrompt="";
+    page.once("dialog",d=>{proxyPrompt=d.message();return d.accept();});
     await page.getByRole("button",{name:/Cargar imágenes mediante proxy/}).click();
+    assert.match(proxyPrompt,/\nassets\.test\n/);
+    assert.doesNotMatch(proxyPrompt,/logo\.png|missing\.png/);
     await frame.locator("img[src^='data:image/png']").waitFor({timeout:12000});
     await page.getByText(/Imágenes no disponibles mediante proxy: 1/).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.proxyAttempts),["https://assets.test/logo.png","https://assets.test/missing.png"]);

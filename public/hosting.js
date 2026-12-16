@@ -4,7 +4,7 @@
   if (!toggle || !password) return;
   const update = (visible) => {
     password.type = visible ? 'text' : 'password';
-    toggle.textContent = visible ? 'Ocultar' : 'Mostrar';
+    toggle.querySelector('img').src = visible ? '/icons/eye-off.svg' : '/icons/eye.svg';
     toggle.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
     toggle.setAttribute('aria-pressed', String(visible));
   };

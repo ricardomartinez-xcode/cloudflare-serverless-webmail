@@ -28,21 +28,52 @@ export async function testIndividual(browser,origin,width) {
   });
   try {
     await page.goto(origin+"/");
+    const verifyMenu = async (label) => {
+      const nav = page.locator("#entry-nav");
+      assert.ok(await nav.isVisible());
+      assert.deepEqual(await nav.locator("a").allTextContents(),["Sign in","Sign up"]);
+      assert.equal(await nav.locator("[aria-current=page]").textContent(),label);
+      assert.ok(await page.locator(".mail-header").evaluate(el =>
+        el.getBoundingClientRect().top>=0 && el.scrollWidth<=el.clientWidth &&
+        el.querySelector("img").naturalWidth>0));
+      assert.equal(await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute("href"),"/brand/mail.svg");
+      assert.ok(await page.locator(".auth-view").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    };
+    await page.waitForSelector("#login-domain");
+    await verifyMenu("Sign in");
+    await page.click("#hosting-password-toggle");
+    assert.equal(await page.getAttribute("#login-password","type"),"text");
+    await page.click("#show-recovery");
+    await page.waitForSelector("#recovery-code");
+    await page.click("#auth-back-login");
+    assert.equal(await page.getAttribute("#login-password","type"),"password");
     await page.click("#signup-link");
+    await page.waitForSelector("#individual");
+    await verifyMenu("Sign up");
+    await page.click('#entry-nav a[href="/"]');
+    await page.waitForSelector("#login-identifier");
+    await page.click("#signup-prompt a");
     await page.waitForSelector("#individual");
     assert.equal(await page.locator("#domain option").count(),2);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.fill("#local","Luna");
     await page.selectOption("#domain","relead.com.mx");
-    await page.fill("#password","synthetic test phrase");
+    assert.equal(await page.getAttribute("#password","minlength"),"6");
+    assert.equal(await page.getAttribute("#confirm","minlength"),"6");
+    await page.fill("#password","short");
+    assert.equal(await page.locator("#password").evaluate(el=>el.checkValidity()),false);
+    await page.fill("#password","123abc");
+    assert.equal(await page.locator("#password").evaluate(el=>el.checkValidity()),true);
     await page.fill("#confirm","wrong synthetic value");
     await page.click("#create");
     await page.waitForSelector("#signup-error");
     assert.equal(submitted,0);
-    await page.fill("#confirm","synthetic test phrase");
+    await page.fill("#confirm","123abc");
     await page.click("#create");
     await page.waitForSelector("#recovery");
     assert.equal(submitted,1);
+    assert.ok(await page.locator("#entry-nav").isHidden());
+    assert.ok(await page.locator("#back").isHidden());
     assert.equal(await page.inputValue("#password"),"");
     assert.equal(await page.isDisabled("#continue"),true);
     assert.match(await page.textContent("#created"),/luna@relead\.com\.mx/);

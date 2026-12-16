@@ -1,3 +1,4 @@
+import { mailDomains } from "./domains";
 import { HttpError } from "./utils";
 
 export interface Smtp2goMessage {
@@ -11,11 +12,19 @@ export interface Smtp2goMessage {
   attachments: { filename: string; mimeType: string; content: ArrayBuffer }[];
 }
 
+const DAY_LIMIT = 180;
+const MONTH_LIMIT = 900;
+export const SMTP2GO_RESERVE = 100;
+
+function senderDomains(env: Env): string[] {
+  return (env.SMTP2GO_SENDER_DOMAINS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+}
+
 /** Default off. When on, an unconfigured sender is blocked rather than silently routed elsewhere. */
 export function smtp2goEnabled(env: Env, sender: string): boolean {
   if (env.SMTP2GO_ENABLED !== "true") return false;
   const domain = sender.split("@").at(-1)?.toLowerCase();
-  const allow = (env.SMTP2GO_SENDER_DOMAINS || "").split(",").map(s => s.trim().toLowerCase());
+  const allow = senderDomains(env);
   if (!env.SMTP2GO_API_KEY || !domain || !allow.includes(domain)) {
     throw new HttpError(503, "SMTP2GO is not configured for this sender");
   }
@@ -28,9 +37,9 @@ export function reserveSmtp2go(env: Env, id: string, recipients: number): D1Prep
      SELECT ?, clock.now_s,
        CASE WHEN ? BETWEEN 1 AND 100
          AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
-           WHERE attempted_at >= clock.now_s - 86400), 0) <= 180
+           WHERE attempted_at >= clock.now_s - 86400), 0) <= ${DAY_LIMIT}
          AND ? + COALESCE((SELECT SUM(recipient_count) FROM smtp2go_attempts
-           WHERE attempted_at >= clock.now_s - 2678400), 0) <= 900
+           WHERE attempted_at >= clock.now_s - 2678400), 0) <= ${MONTH_LIMIT}
        THEN ? ELSE 0 END
      FROM (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_s) AS clock`
   ).bind(id, recipients, recipients, recipients, recipients);
@@ -108,4 +117,23 @@ export async function smtp2goCycle(env:Env,fetcher:typeof fetch=fetch):Promise<{
        d.cycle_used<0||d.cycle_remaining<0||d.cycle_used+d.cycle_remaining!==d.cycle_max)return null;
     return {used:d.cycle_used,remaining:d.cycle_remaining,maximum:d.cycle_max};
   }catch{return null;}
+}
+
+// Diagnostic snapshot. The send path still checks the live cycle and reserves in D1.
+export async function smtp2goBudget(env: Env, cycle: Awaited<ReturnType<typeof smtp2goCycle>>) {
+  const counts = await env.WEBMAIL_DB.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN attempted_at >= unixepoch()-86400 THEN recipient_count ELSE 0 END),0) AS dayUsed,
+           COALESCE(SUM(recipient_count),0) AS monthUsed
+    FROM smtp2go_attempts WHERE attempted_at >= unixepoch()-2678400
+  `).first<{dayUsed:number; monthUsed:number}>();
+  if (!counts) throw new HttpError(503,"No se pudo leer la cuota de envío.");
+  const allow = senderDomains(env);
+  const domains = mailDomains(env).filter(domain => allow.includes(domain));
+  const remaining = cycle ? Math.max(0, Math.min(
+    DAY_LIMIT-counts.dayUsed, MONTH_LIMIT-counts.monthUsed, cycle.remaining-SMTP2GO_RESERVE
+  )) : null;
+  return {
+    domains, dayLimit:DAY_LIMIT, monthLimit:MONTH_LIMIT, ...counts,
+    reserve:SMTP2GO_RESERVE, remaining, individualInternalOnly:true
+  };
 }

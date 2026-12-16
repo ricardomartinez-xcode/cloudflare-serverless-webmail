@@ -405,8 +405,9 @@
     elements.recoveryForm.hidden = panel !== "recovery";
     elements.authTitle.textContent = title;
     elements.authIntro.textContent = intro;
+    byId("entry-nav").hidden = panel === "setup" || panel === "password-change";
     state.authState = panel;
-    requestAnimationFrame(() => elements.authTitle.focus());
+    requestAnimationFrame(() => elements.authTitle.focus({ preventScroll: panel === "login" }));
   }
 
   function showAuthView() {
@@ -437,10 +438,10 @@
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
-    setAuthPanel("login", "Iniciar sesión", "Escribe tu usuario o correo completo. Para entrar con la parte anterior a @, elige el dominio de tu cuenta.");
+    setAuthPanel("login", "Iniciar sesión", "Accede a tu buzón de RelNets Mail.");
     setAuthMessage(message || "");
     elements.loginPassword.value = "";
-    document.title = "Relnets Mail · Iniciar sesión";
+    document.title = "RelNets Mail · Iniciar sesión";
   }
 
   function showSetup(token) {
@@ -450,14 +451,14 @@
     showAuthView();
     setAuthPanel("setup", "Configurar cuenta", "Elige tu nombre visible y una frase de contraseña segura.");
     setAuthMessage("");
-    document.title = "Relnets Mail · Configurar cuenta";
+    document.title = "RelNets Mail · Configurar cuenta";
   }
 
   function showRequiredPassword() {
     showAuthView();
     setAuthPanel("password-change", "Actualiza tu contraseña", "Un administrador solicitó cambiar tu contraseña antes de continuar.");
     setAuthMessage("");
-    document.title = "Relnets Mail · Cambiar contraseña";
+    document.title = "RelNets Mail · Cambiar contraseña";
   }
 
   function showMailView() {
@@ -1616,7 +1617,7 @@
       }
       const sso = config && config.sso;
       if (elements.ssoLogin) elements.ssoLogin.hidden = !(sso && sso.enabled === true);
-      const signupLink = byId("signup-link");
+      const signupLink = byId("signup-prompt");
       if (signupLink) signupLink.hidden = !config.individual?.domains?.length && !(sso?.enabled && Array.isArray(config.signup?.domains) && config.signup.domains.length);
       const turnstile = config && config.turnstile;
       if (!turnstile || turnstile.enabled !== true || !turnstile.siteKey) return;
@@ -1921,7 +1922,7 @@
       elements.accountEmail.textContent = state.session.user.email;
       elements.adminButton.hidden = state.session.user.globalRole !== "admin";
       elements.presence.classList.add("is-online");
-      document.title = `Relnets Mail · ${state.session.user.displayName || state.session.user.login}`;
+      document.title = `RelNets Mail · ${state.session.user.displayName || state.session.user.login}`;
       state.messages = [];
       state.selectedId = null;
       state.selectedMessage = null;
@@ -2168,10 +2169,24 @@
     smtpProbeStatus.textContent="Consultando cuota del proveedor…";
     try{
       const report=await apiFetch("/api/admin/smtp2go",{method:"POST",body:JSON.stringify({})});
-      smtpProbeStatus.textContent=!report.configured?"Falta configurar la credencial SMTP2GO."
-        :report.cycle?("Cuota: "+report.cycle.used+" de "+report.cycle.maximum+". "+(report.enabled?"Envío habilitado.":"Envío deshabilitado."))
-        :"No se pudo verificar la cuota.";
-    }catch{smtpProbeStatus.textContent="No se pudo verificar SMTP2GO.";}
+      if (!report.configured) {
+        smtpProbeStatus.textContent = "Falta configurar la credencial SMTP2GO.";
+        return;
+      }
+      const { budget, cycle } = report;
+      const policy = budget.individualInternalOnly ? "Las cuentas individuales solo envían dentro de Mail." : "";
+      smtpProbeStatus.textContent = [
+        report.enabled ? "Transporte SMTP2GO activado." : "Transporte SMTP2GO desactivado.",
+        "Dominios configurados en Mail: " + (budget.domains.join(", ") || "ninguno") + ".",
+        `Uso del ciclo: ${cycle.used} de ${cycle.maximum}. Reserva: ${budget.reserve}.`,
+        `Destinatarios en 24 h: ${budget.dayUsed} de ${budget.dayLimit}. En 31 días: ${budget.monthUsed} de ${budget.monthLimit}.`,
+        `Margen estimado de cuota: ${budget.remaining} destinatarios. La cuota no garantiza entrega.`,
+        policy
+      ].join("\n");
+    } catch (error) {
+      smtpProbeStatus.textContent = error.status === 429 ? "Espera un minuto para repetir la consulta."
+        : "No se pudo verificar la cuota de SMTP2GO. El diagnóstico no envía correo.";
+    }
     finally{smtpProbeButton.disabled=false;}
   });
 

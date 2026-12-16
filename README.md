@@ -115,7 +115,7 @@ npx wrangler secret put CLOUDFLARE_EMAIL_ROUTING_TOKEN
 
 ## Contraseñas y sesiones
 
-- Contraseñas de 12 a 256 caracteres; se permiten frases y no se truncan.
+- Contraseñas locales de 6 a 256 caracteres sin truncar. Se recomienda usar frases únicas de al menos 15 caracteres y activar MFA.
 - Salt aleatorio de 128 bits por usuario.
 - PBKDF2-HMAC-SHA-256 con salida de 256 bits y parámetros por usuario.
 - Rehash automático después de un login correcto cuando aumenta la configuración.

@@ -47,3 +47,18 @@ configurados en el Worker y fecha la consulta. Mail Engine identifica resultados
 anteriores reutilizados por la limitación de frecuencia y el estado del análisis
 de adjuntos. Estos cambios no autorizan nuevos destinos ni activan el proxy,
 no inspeccionan buzones desde administración y no requieren migración.
+
+### Expansion candidate (16 December 2026 UTC)
+Public DNS, TLS, route and bounded image-header checks from Hermes succeeded for
+eleven additional corporate hosts (Oracle, Google, GitHub, PayPal, AWS, two
+Microsoft hosts, Zoom, LinkedIn, Apple and Dropbox). Header checks do not prove
+successful decoding or trust of all resources. Salesforce, Outlook and
+Photoshop remain pending a working raster fixture; Adobe login is excluded
+from the first expansion despite a valid PNG because it is auth-related.
+The administrator-only expand-image-allowlist.py retains the working pilot,
+checks the exact installed hashes and currently reviewed DNS pins, applies
+only the existing dedicated UID firewall and service drop-in, verifies each
+public fixture inside the isolated process, and updates the local engine
+allowlist as its owner only on success. No Worker feature activation.
+On failure restore original policy and preserve the backups; do not add
+wildcards or bypass failed DNS, routing, decoding or firewall checks.

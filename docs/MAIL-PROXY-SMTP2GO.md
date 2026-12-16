@@ -62,3 +62,17 @@ public fixture inside the isolated process, and updates the local engine
 allowlist as its owner only on success. No Worker feature activation.
 On failure restore original policy and preserve the backups; do not add
 wildcards or bypass failed DNS, routing, decoding or firewall checks.
+
+### CDN rotation during the explicit expansion
+The first expansion stopped in preflight on res.cdn.office.net because the
+previous IP was absent from the DNS answer at execution time. No rules were
+modified. The corrected installer resolves the fixed reviewed host catalog
+once during the administrator operation, rejects mixed/private/reserved
+answers, prefers the old address when still in DNS, and chooses at most one
+current public IPv4 per hostname after route and certificate validation.
+Only these numeric /32 pins enter nftables, systemd and the root-owned pin
+file. Every image still must pass the isolated decoder; failures restore the
+pilot. Runtime DNS remains prohibited. This is not an automatic refresh
+service, and shared CDN IPs are not exclusive to a hostname; TLS and the
+application allowlist remain necessary. Future pin changes need a separately
+reviewed maintenance procedure.

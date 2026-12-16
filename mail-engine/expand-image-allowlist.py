@@ -37,16 +37,38 @@ def idle():
         if run("systemctl","show",SOCKET,"-p","NConnections","--value")=="0":return
         time.sleep(.15)
     raise RuntimeError("Socket busy")
-def verify_destination(host,ip):
-    addr=ipaddress.ip_address(ip)
-    check(addr.version==4 and addr.is_global and not addr.is_multicast and not addr.is_reserved,"Non-public pin")
-    answers={r[4][0] for r in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)}
-    check(ip in answers and all(ipaddress.ip_address(a).is_global and not ipaddress.ip_address(a).is_multicast for a in answers),"DNS changed: "+host)
+def is_public_v4(value):
+    try:
+        addr=ipaddress.ip_address(value)
+        return addr.version==4 and addr.is_global and not addr.is_multicast and not addr.is_reserved
+    except ValueError:
+        return False
+
+def verify_pin(host,ip):
     route=json.loads(run("ip","-j","-4","route","get",ip))[0]
     check(route.get("dev")=="eno1" and route.get("gateway")=="192.168.3.1" and route.get("type","unicast")=="unicast","Unexpected route: "+host)
     with socket.create_connection((ip,443),timeout=5) as raw:
         with ssl.create_default_context().wrap_socket(raw,server_hostname=host):pass
-    print("DNS/TLS/route OK:",host,flush=True)
+
+def select_pin(host,previous,resolver=None,validator=None):
+    # Resolve only the fixed catalog during the explicit administrator operation.
+    # No DNS lookup or pin replacement in the running image service.
+    resolver=resolver or socket.getaddrinfo
+    validator=validator or verify_pin
+    answers={r[4][0] for r in resolver(host,443,socket.AF_INET,socket.SOCK_STREAM)}
+    check(0<len(answers)<=32 and all(is_public_v4(a) for a in answers),"Unsafe or empty DNS answers: "+host)
+    ordered=sorted(answers,key=lambda a:(a!=previous,ipaddress.ip_address(a)))
+    # Keep the previously reviewed address if still valid, otherwise choose
+    # one current address. A failed route or TLS verification never grants access.
+    for ip in ordered[:4]:
+        try:
+            validator(host,ip)
+        except (OSError,RuntimeError,subprocess.SubprocessError,ValueError):
+            continue
+        print("DNS/TLS/route OK:",host,ip,("(unchanged)" if ip==previous else "(updated pin)"),flush=True)
+        return ip
+    raise RuntimeError("No validated public TLS pin: "+host)
+
 # All images are decoded only by the existing dedicated UID service.
 SOCKET_TEST = r'''
 import socket,sys
@@ -127,8 +149,7 @@ def main():
         run("nft","list","table","inet","relnets_mail_image")
         uid=pwd.getpwnam("relnets-image").pw_uid
         check(uid==997,"Unexpected image UID")
-        for host,ip,_ in FIXTURES:verify_destination(host,ip)
-        pins={h:ip for h,ip,_ in FIXTURES}
+        pins={host:select_pin(host,ip) for host,ip,_ in FIXTURES}
         ips=sorted(set(pins.values()))
         data=("add table inet relnets_mail_image\nflush table inet relnets_mail_image\n"
               "table inet relnets_mail_image {\n set approved_v4 { type ipv4_addr; elements = { "+", ".join(ips)+" } }\n"

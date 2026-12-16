@@ -272,6 +272,10 @@
     if (!navigator.onLine) return "No hay conexión. Revisa tu red e inténtalo de nuevo.";
     if (error instanceof ApiError) {
       const code = error.details && typeof error.details === "object" ? error.details.code : null;
+      if (code === "mailbox_full") return "No se entregó el mensaje. Falta espacio en uno de los buzones.";
+      if (code === "internal_only") return "Tu cuenta solo permite enviar a buzones de RelNets Mail.";
+      if (code === "internal_recipient_limit") return "Puedes incluir hasta 5 direcciones internas por mensaje.";
+      if (code === "internal_fanout_limit") return "Las copias superan el límite total. Reduce los adjuntos o los destinatarios.";
       if (code === "delivery_outcome_unknown") {
         return "El proveedor no confirmó el resultado final. Reenviar podría crear un duplicado; comprueba la carpeta Enviados antes de crear otro mensaje.";
       }
@@ -417,6 +421,7 @@
   function showLogin(message) {
     assistant.clear();
     protection.clear();
+    renderStorage(null);
     state.session = null;
     state.csrfToken = null;
     state.activeMailboxId = null;
@@ -489,6 +494,7 @@
   }
 
   function updateMailboxUi() {
+    renderStorage(null);
     const mailbox = activeMailbox();
     const active = mailbox && mailbox.status === "active";
     const writable = active && mailbox.role !== "readonly";
@@ -589,7 +595,36 @@
     }
   }
 
+  function renderStorage(storage) {
+    const box = byId("mailbox-storage");
+    const usage = byId("storage-usage");
+    const meter = byId("storage-meter");
+    const warning = byId("storage-warning");
+    const used = storage?.usedBytes;
+    const limit = storage?.limitBytes;
+    box.hidden = !Number.isFinite(used) || used < 0;
+    meter.hidden = box.hidden || !Number.isFinite(limit) || limit <= 0;
+    warning.hidden = meter.hidden || used < limit * 0.9;
+    usage.textContent = "";
+    warning.textContent = "";
+    meter.value = 0;
+    if (box.hidden) return;
+    if (meter.hidden) {
+      usage.textContent = "Uso estimado: " + formatBytes(used);
+      return;
+    }
+    const mib = bytes => (bytes / 1048576).toLocaleString("es-MX", { maximumFractionDigits: 2 });
+    usage.textContent = "Uso estimado: " + mib(used) + " de " + mib(limit) + " MiB";
+    meter.max = limit;
+    meter.value = Math.min(used, limit);
+    if (!warning.hidden) {
+      warning.textContent = (used >= limit ? "Buzón lleno." : "Queda poco espacio.") + " La papelera también cuenta.";
+    }
+  }
+
   function readCounts(payload) {
+    if (payload.mailboxId && payload.mailboxId !== state.activeMailboxId) return false;
+    if (payload.storage) renderStorage(payload.storage);
     const counts = payload && (payload.counts || payload.folderCounts || payload.folder_counts);
     if (!counts || typeof counts !== "object") return false;
     for (const folder of Object.keys(folders)) {
@@ -896,11 +931,12 @@
   }
 
   async function refreshCounts() {
+    const session = state.session;
     const mailbox = activeMailbox();
     if (!mailbox || mailbox.status !== "active") return;
     try {
       const payload = await apiFetch(`/api/messages?folder=inbox&limit=1&mailboxId=${encodeURIComponent(mailbox.id)}`);
-      readCounts(payload || {});
+      if (state.session === session && state.activeMailboxId === mailbox.id) readCounts(payload || {});
     } catch (_error) {
       // Counts are supportive information; the active list still remains usable.
     }
@@ -1415,7 +1451,18 @@
     }
 
     const formData = new FormData();
-    if(state.session?.smtp2go===true){
+    const domains = state.session?.internalDomains || [];
+    const addresses = [...new Set(recipientChecks.flatMap(({field}) =>
+      field.value.toLowerCase().split(/[;,\n]/).map(part => part.trim()).filter(Boolean)))];
+    const localCount = addresses.filter(address => domains.includes(address.split("@")[1])).length;
+    if (localCount && localCount !== addresses.length) {
+      return setComposeError("Envía los destinatarios internos y externos en mensajes separados.");
+    }
+    if (!localCount && domains.length && state.session?.internalOnly) {
+      return setComposeError("Tu cuenta solo permite enviar a buzones de RelNets Mail.");
+    }
+    if (localCount > 5) return setComposeError("Puedes incluir hasta 5 direcciones internas por mensaje.");
+    if (!localCount && !state.session?.internalOnly && state.session?.smtp2go === true) {
       if(!confirm("Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
       formData.set("smtp2goConsent","yes");
     }
@@ -1442,12 +1489,13 @@
       }
       setSending(false);
       closeComposer(true);
-      showToast(result && result.deliveryStatus === "pending"
-        ? "Mensaje aceptado; sincronizando su estado."
+      showToast(result?.transport === "internal" ? "Mensaje entregado en RelNets Mail."
+        : result?.deliveryStatus === "pending" ? "Mensaje aceptado. Sincronizando su estado."
         : "Mensaje aceptado para envío.");
       incrementCount("sent", 1);
       renderCounts();
-      if (state.folder === "sent") loadMessages();
+      if (state.folder === "sent" || (state.folder === "inbox" && addresses.includes(activeMailbox().address))) loadMessages();
+      else refreshCounts();
     } catch (error) {
       const code = error instanceof ApiError && error.details && typeof error.details === "object"
         ? error.details.code
@@ -1882,7 +1930,6 @@
       showReaderPlaceholder();
       refreshPrivacy(state.session);
       await loadMessages();
-      refreshCounts();
     } catch (error) {
       if (error instanceof ApiError && error.status !== 401) {
         showLogin("No pudimos verificar la sesión. Inténtalo de nuevo.");
@@ -2678,7 +2725,6 @@
     updateMailboxUi();
     showReaderPlaceholder();
     loadMessages();
-    refreshCounts();
   });
   elements.adminButton.addEventListener("click", showAdmin);
   elements.adminBack.addEventListener("click", closeAdmin);
@@ -2768,7 +2814,6 @@
   });
   elements.refresh.addEventListener("click", () => {
     loadMessages();
-    refreshCounts();
   });
   elements.loadMore.addEventListener("click", () => loadMessages({ append: true }));
   elements.menuButton.addEventListener("click", openNavigation);

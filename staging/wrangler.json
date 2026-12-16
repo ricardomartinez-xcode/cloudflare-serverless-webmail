@@ -15,6 +15,7 @@
     "ENVIRONMENT": "development",
     "MAIL_DOMAIN": "mailbox.test",
     "MAIL_DOMAINS": "mailbox.test",
+    "INTERNAL_MAIL_ENABLED": "true",
     "EMAIL_ROUTING_MODE": "catch_all",
     "AUTH_TURNSTILE_ENABLED": "false",
     "OIDC_ENABLED": "false"

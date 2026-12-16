@@ -1,4 +1,4 @@
-import { individualOverQuota } from "./individual-quota";
+import { individualOverQuota, enforceIndividualQuota, quotaRejected } from "./individual-quota";
 import { planInternalMail, prepareInternalCopies } from "./internal-mail";
 import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go, smtp2goCycle } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
@@ -141,6 +141,10 @@ function idempotentResponse(existing: ExistingSend): Response {
     code: "idempotency_conflict",
     id: existing.id
   }, 409);
+}
+
+function storageFull() {
+  return json({error:"Un buzón alcanzó su límite de almacenamiento.",code:"mailbox_full"},413);
 }
 
 export async function sendMessage(
@@ -304,7 +308,7 @@ export async function sendMessage(
     const copies = new Map(internalTargets.map(target=>[target.id,estimatedMimeBytes]));
     copies.set(authorizedMailbox.id,(copies.get(authorizedMailbox.id) || 0)+estimatedMimeBytes);
     for (const [mailboxId,bytes] of copies) {
-      if (await individualOverQuota(env,mailboxId,bytes)) return json({error:"Un buzón alcanzó el límite de almacenamiento."},413);
+      if (await individualOverQuota(env,mailboxId,bytes)) return storageFull();
     }
   }
   const objectKeys = [bodyKey, ...preparedAttachments.map((item) => item.objectKey)];
@@ -372,6 +376,15 @@ export async function sendMessage(
         "UPDATE messages SET delivery_status='accepted',message_id=? WHERE id=?"
       ).bind(internalMessageId,id));
     }
+    // Recheck the sender after R2 staging. Do not commit a send from a revoked mailbox.
+    statements.push(env.WEBMAIL_DB.prepare(`UPDATE messages SET mailbox=NULL WHERE id=? AND NOT EXISTS (
+      SELECT 1 FROM mailbox_members mm JOIN mailboxes m ON m.id=mm.mailbox_id
+      JOIN mailbox_provisioning p ON p.mailbox_id=m.id AND p.provider='cloudflare_email_routing'
+      JOIN users u ON u.id=mm.user_id
+      WHERE m.id=? AND m.address=? AND m.deleted_at IS NULL AND m.status='active' AND p.status='active'
+        AND u.id=? AND u.status='active' AND mm.role IN ('owner','member')
+    )`).bind(id,authorizedMailbox.id,from,principal.user.id));
+    statements.push(enforceIndividualQuota(env,id,[authorizedMailbox.id,...(internalTargets||[]).map(target=>target.id)]));
     if (useSmtp2go) statements.push(reserveSmtp2go(env, id, totalRecipients));
     await env.WEBMAIL_DB.batch(statements);
   } catch (error) {
@@ -383,6 +396,10 @@ export async function sendMessage(
     if (!raced || raced.id !== id) await cleanupObjects(env, objectKeys);
     if (raced) return idempotentResponse(raced);
     const reason = error instanceof Error ? error.message : "";
+    if (quotaRejected(error)) return storageFull();
+    if (reason.includes("NOT NULL constraint failed: messages.mailbox")) {
+      return json({error:"Cambió el acceso al buzón o el destino. Actualiza antes de enviar.",code:"mailbox_changed"},409);
+    }
     if (reason.includes("smtp2go_quota_guard")) {
       return json({ error: "SMTP2GO free-plan sending budget reached.", code: "smtp2go_quota" }, 429);
     }
@@ -397,12 +414,8 @@ export async function sendMessage(
 
   ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_attempted", "message", id, {
     mailboxId: authorizedMailbox.id,
-    from,
-    to: to.join(","),
-    cc: cc.join(","),
-    bcc: bcc.join(","),
-    recipientCount: totalRecipients,
-    attachmentCount: preparedAttachments.length
+    transport: internalTargets ? "internal" : useSmtp2go ? "smtp2go" : "cloudflare",
+    recipientCount: totalRecipients
   }, principal.ipHash).catch((error) => {
     console.error("outbound_audit_failed");
   }));
@@ -540,9 +553,8 @@ export async function sendMessage(
   });
   ctx.waitUntil(writeAudit(env, principal.user.id, "mail.send_accepted", "message", id, {
     mailboxId: authorizedMailbox.id,
-    from,
     recipientCount: totalRecipients,
-    providerMessageId: result.messageId
+    transport: useSmtp2go ? "smtp2go" : "cloudflare"
   }, principal.ipHash).catch((error) => {
     console.error("outbound_accept_audit_failed");
   }));

@@ -1,4 +1,4 @@
-import { individualOverQuota } from "./individual-quota";
+import { individualOverQuota, enforceIndividualQuota, quotaRejected } from "./individual-quota";
 import PostalMime from "postal-mime";
 import type { ParsedAttachment, StoredBody } from "./types";
 import { resolveActiveRecipient } from "./authorization";
@@ -269,18 +269,21 @@ export async function storeInboundMessage(
       );
     }
 
+    statements.push(enforceIndividualQuota(env,id,[resolvedMailbox.id]));
     await env.WEBMAIL_DB.batch(statements);
   } catch (error) {
-    await cleanupObjects(env, objectKeys);
+    // A lost acknowledgement can follow a successful commit. Preserve its objects.
     const racedDuplicate = await env.WEBMAIL_DB.prepare(
       "SELECT id FROM messages WHERE mailbox = ? AND direction = 'inbound' AND message_id = ?"
     ).bind(mailbox, dedupeId).first<{ id: string }>();
+    if (racedDuplicate?.id === id) return;
+    await cleanupObjects(env, objectKeys);
     if (racedDuplicate) {
       console.info("inbound_duplicate_race_ignored");
       return;
     }
     const reason = error instanceof Error ? error.message : "";
-    if (reason.includes("inbound_")) {
+    if (quotaRejected(error) || reason.includes("inbound_")) {
       message.setReject("Mailbox temporarily over quota");
       return;
     }

@@ -1,3 +1,4 @@
+import { mailDomains } from "./domains";
 import { resolveActiveRecipient, routingMode } from "./authorization";
 import { HttpError, isDomainAddress, makeSnippet } from "./utils";
 import type { StoredBody } from "./types";
@@ -11,8 +12,7 @@ export interface InternalRecipient {
 /** Only explicitly configured, hosted domains are eligible. Never relay an unknown local address. */
 export async function planInternalMail(env: Env, recipients: string[], internalOnly = false): Promise<InternalRecipient[] | null> {
   if (!internalOnly && env.INTERNAL_MAIL_ENABLED !== "true") return null;
-  const domains = String((env as Env & {MAIL_DOMAINS?: string}).MAIL_DOMAINS || env.MAIL_DOMAIN || "")
-    .split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  const domains = mailDomains(env);
   const local = recipients.filter(a => domains.some(d => isDomainAddress(a,d)));
   if (!local.length) return null;
   // Mixed delivery is intentionally fail-closed until per-recipient external outcomes exist.

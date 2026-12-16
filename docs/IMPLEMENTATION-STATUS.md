@@ -125,3 +125,13 @@ Base 2c1719f, versión previa 4194d58c-cd97-4ce4-bff4-e27ef33b3722. Faltaba vinc
 ## 2026-12-15 · Registro individual en ambos dominios
 
 Base a76230b con el piloto de imágenes integrado por el PR 35 y vinculación OIDC del PR 38. El registro solo aparecía con OIDC habilitado. El PR 39 introduce alta pública nativa independiente. Véanse TENANT-SIGNUP.md, TEST-REPORT.md y COSTS.md. Sin migraciones. Cambios en src/native-signup.ts, auth.ts, index.ts, tenant-signup.ts, individual-quota.ts, inbound.ts, internal-mail.ts y outbound.ts, configuración de Wrangler, public, scripts y test. El piloto y SSO conservan sus flags. Turnstile nuevo y exclusivo de Mail, sin reemplazar credenciales. Worker anterior fb322317-95be-4747-b7bd-5711dd0fd84c. Tras aprovisionar la clave f5f78dbf-3957-4ba4-868b-2a4cd210e6ca conservó el mismo bundle y los 41 recursos. Para pausar altas usar el interruptor documentado y conservar los buzones.
+
+## 2026-12-16 · Entrega entre cuentas y cuota individual
+
+Base bd358c6, Worker 11adb5bd-539d-4680-b18a-a61dcb83363f al 100 %. Ambos dominios tenían catch-all hacia webmail-relnets, sin desvíos activos observados. Cuatro buzones activos con miembros y 13 migraciones. Se consultaron agregados sin leer contenido privado.
+
+Las cuentas administradas dependían del transporte externo para responder a cuentas individuales. Se activa INTERNAL_MAIL_ENABLED en wrangler.jsonc y se reutiliza el flujo interno de src/internal-mail.ts. Se comprueban los permisos al confirmar y se eliminan direcciones de la auditoría de envío. Destinos mixtos requieren dos mensajes. El envío a proveedores externos continúa restringido para cuentas públicas.
+
+La lectura previa de cuota dejaba una carrera entre entregas. src/individual-quota.ts, outbound.ts e inbound.ts añaden validación atómica en D1 y conservan objetos ante una confirmación ambigua. messages.ts y auth.ts exponen capacidad y dominios a la interfaz. public/app.js reutiliza los contadores de la lista y evita una petición duplicada al cargar, actualizar o cambiar de buzón. Los contadores suman tamaños lógicos. La comprobación final añade lectura de D1 y cada copia requiere objetos R2 independientes. Sin migraciones, productos ni facturación nueva. Vigilar latencia, escrituras y objetos huérfanos. Procedimiento en INTERNAL-MAIL.md.
+
+Publicación sujeta a CI, comprobación de concurrencia y verificación del Worker. Pendientes la prueba autenticada en producción con buzones de ensayo, la reconciliación de objetos R2 y la validación comercial y técnica para envío externo de cuentas públicas.

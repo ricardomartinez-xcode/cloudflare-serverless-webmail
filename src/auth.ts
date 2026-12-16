@@ -680,6 +680,7 @@ async function handleSession(request: Request, env: Env, principal: Principal): 
     csrfToken,
     user: principal.user,
     imageProxy:env.MAIL_IMAGE_PROXY_ENABLED === "true",
+    internalDomains:env.INTERNAL_MAIL_ENABLED === "true" ? mailDomains(env) : [],
     internalOnly:!!await env.WEBMAIL_DB.prepare(
       "SELECT 1 FROM tenant_signups WHERE user_id=? AND verified_contact_hash LIKE 'native:%'"
     ).bind(principal.user.id).first(),

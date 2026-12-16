@@ -13,10 +13,10 @@ export async function verifyPrivacyPanel(page, origin, width) {
   };
   let role = "owner";
   await page.route(origin + "/api/auth/session", route => route.fulfill({json:{
-    summaries:true,user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
+    internalDomains:["mailbox.test"],summaries:true,user:{id:"test",login:"test",email:"test@mailbox.test"},csrfToken:"synthetic",
     mailboxes:[{id:"abc",address:"test@mailbox.test",role,status:"active"}]
   }}));
-  await page.route(origin + "/api/messages?*", route => route.fulfill({json:{messages:[message],totalCount:1}}));
+  await page.route(origin + "/api/messages?*", route => route.fulfill({json:{mailboxId:"abc",storage:{usedBytes:19*1048576,limitBytes:20*1048576},messages:[message],totalCount:1}}));
   const summaryRequests = [];
   await page.route(origin + "/api/messages/abc/summary",route=>{
     const request=route.request();
@@ -59,6 +59,9 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await page.reload({waitUntil:"networkidle"});
   const mobile = width === 390;
   if (mobile) await page.locator("#menu-button").click({timeout:5000});
+  assert.equal(await page.locator("#storage-usage").textContent(),"Uso estimado: 19 de 20 MiB");
+  assert.ok(await page.locator("#storage-warning").isVisible());
+  assert.ok(await page.locator("#mailbox-storage").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.locator(".account-group summary").click({timeout:5000});
   const open = async () => {
     await page.locator("#privacy-button").click({timeout:5000});
@@ -150,6 +153,11 @@ export async function verifyPrivacyPanel(page, origin, width) {
   assert.equal(await page.inputValue("#compose-subject"),"Informe mensual");
   assert.equal(await page.inputValue("#compose-text"),"Te comparto las fechas.");
   assert.deepEqual(sends,[]);
+  await page.fill("#compose-to","ana@example.test, local@mailbox.test");
+  await page.click("#send-button");
+  assert.match(await page.locator("#compose-error").textContent(),/mensajes separados/);
+  assert.deepEqual(sends,[]);
+  await page.fill("#compose-to","ana@example.test");
   await page.click("#send-button");
   await page.locator("#composer-dialog").waitFor({state:"hidden",timeout:5000});
   assert.deepEqual(sends,[["synthetic","abc","ana@example.test","Informe mensual","Te comparto las fechas."]]);

@@ -1,3 +1,4 @@
+import { INDIVIDUAL_LIMIT } from "./individual-quota";
 import { checkQuarantinedAttachment } from "./mail-quarantine";
 import { attachmentScanEnabled, MAX_SCANNABLE_ATTACHMENT_BYTES, scannerUnavailable } from "./mail-engine";
 import { blockedAttachment, checkedDownload, metadataBlock } from "./attachment-policy";
@@ -135,8 +136,10 @@ export async function listMessages(
   const total = await env.WEBMAIL_DB.prepare(
     `SELECT COUNT(*) AS total FROM messages WHERE ${countConditions.join(" AND ")}`
   ).bind(...countBindings).first<{ total: number }>();
-  const counts = await env.WEBMAIL_DB.prepare(
+  const stats = await env.WEBMAIL_DB.prepare(
     `SELECT
+       COALESCE(SUM(raw_size),0) AS usedBytes,
+       EXISTS(SELECT 1 FROM tenant_signups WHERE mailbox_id=? AND verified_contact_hash LIKE 'native:%') AS individual,
        COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 THEN 1 ELSE 0 END), 0) AS inbox,
        COALESCE(SUM(CASE WHEN direction = 'outbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 THEN 1 ELSE 0 END), 0) AS sent,
        COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 1 THEN 1 ELSE 0 END), 0) AS spam,
@@ -145,7 +148,8 @@ export async function listMessages(
        COALESCE(SUM(CASE WHEN is_deleted = 1 THEN 1 ELSE 0 END), 0) AS trash,
        COALESCE(SUM(CASE WHEN direction = 'inbound' AND is_deleted = 0 AND is_spam = 0 AND is_archived=0 AND is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
      FROM messages WHERE mailbox_id = ?`
-  ).bind(mailbox.id).first<CountsRow>();
+  ).bind(mailbox.id,mailbox.id).first<CountsRow & {usedBytes:number;individual:number}>();
+  const {usedBytes,individual,...counts} = stats!;
 
   return json({
     mailbox: mailbox.address,
@@ -154,7 +158,8 @@ export async function listMessages(
     query: search,
     messages: page.map(messageDto),
     totalCount: total?.total ?? 0,
-    counts: counts ?? { inbox: 0, sent: 0, trash: 0, spam: 0, archive: 0, starred: 0, unread: 0 },
+    counts,
+    storage: {usedBytes,limitBytes:individual ? INDIVIDUAL_LIMIT : null},
     nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null
   });
 }

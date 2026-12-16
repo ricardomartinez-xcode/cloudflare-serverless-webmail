@@ -45,7 +45,7 @@ export async function nativeSignup(request:Request,env:Env):Promise<Response> {
   const address=local+"@"+domain;
   const password=body.password;
   try {validateNewPassword(password);}
-  catch {throw new HttpError(400,"Usa una contraseña de 12 a 256 caracteres.","invalid_password");}
+  catch (error) {throw new HttpError(400,error instanceof Error ? error.message : "Contraseña no válida.","invalid_password");}
   const challenge=body.turnstileToken;
   const ip=await requestIpHash(request,env);
   if (typeof challenge!=="string" || challenge.length<10 || challenge.length>2048) {

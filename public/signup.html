@@ -42,10 +42,11 @@
   </div>
   <small id="name-help">De 4 a 32 caracteres. Empieza con una letra y usa letras sin acentos, números, punto, guion o guion bajo.</small>
   <label class="auth-field"><span>Contraseña</span>
-    <input id="password" required type="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Al menos 12 caracteres">
+    <input id="password" aria-describedby="password-help" required type="password" autocomplete="new-password" minlength="6" maxlength="256" placeholder="Mínimo 6 caracteres">
   </label>
+  <small id="password-help">Mínimo 6 caracteres. Recomendamos una frase única de 15 o más.</small>
   <label class="auth-field"><span>Confirma tu contraseña</span>
-    <input id="confirm" required type="password" autocomplete="new-password" minlength="12" maxlength="256">
+    <input id="confirm" required type="password" autocomplete="new-password" minlength="6" maxlength="256">
   </label>
   <p class="auth-help">Tu buzón incluye 20 MiB de capacidad estimada. Puedes recibir correo de cualquier dominio. Por ahora, solo podrás enviar a otros buzones de RelNets Mail.</p>
   <div id="challenge"></div>

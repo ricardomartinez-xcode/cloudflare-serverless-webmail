@@ -1,3 +1,4 @@
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from "./security";
 import { nativeSignup, nativeDomains } from "./native-signup";
 import { mailDomains } from "./domains";
 import { imageProxy } from "./image-proxy";
@@ -130,7 +131,7 @@ async function handleFetch(
         enabled: String(env.AUTH_TURNSTILE_ENABLED) === "true",
         siteKey: String(env.AUTH_TURNSTILE_ENABLED) === "true" ? env.TURNSTILE_SITE_KEY : ""
       },
-      password: { minLength: 12, maxLength: 256 },
+      password: { minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH },
       sso: { enabled: oidcAvailable(env), provider: "Relnets Keycloak" },
       signup: { domains: oidcAvailable(env) ? signupDomains(env) : [] },
       mailDomains: mailDomains(env),

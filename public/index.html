@@ -91,13 +91,13 @@
           </label>
           <label class="auth-field" for="setup-password">
             <span>Nueva frase de contraseña</span>
-            <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+            <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
           </label>
           <label class="auth-field" for="setup-password-confirm">
             <span>Confirmar contraseña</span>
-            <input id="setup-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+            <input id="setup-password-confirm" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
           </label>
-          <p class="auth-help">Entre 12 y 256 caracteres. Puedes usar una frase larga; no exigimos combinaciones arbitrarias.</p>
+          <p class="auth-help">Entre 6 y 256 caracteres. Recomendamos una frase única de 15 o más.</p>
           <button class="primary-button auth-submit" id="setup-submit" type="submit">Configurar cuenta</button>
           <button class="text-button auth-link" id="setup-back-login" type="button">Volver a iniciar sesión</button>
         </form>
@@ -109,11 +109,11 @@
           </label>
           <label class="auth-field" for="required-new-password">
             <span>Nueva frase de contraseña</span>
-            <input id="required-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+            <input id="required-new-password" placeholder="Mínimo 6 caracteres" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
           </label>
           <label class="auth-field" for="required-new-password-confirm">
             <span>Confirmar contraseña</span>
-            <input id="required-new-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+            <input id="required-new-password-confirm" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
           </label>
           <button class="primary-button auth-submit" type="submit">Actualizar contraseña</button>
           <button class="text-button auth-link" id="required-logout" type="button">Cerrar sesión</button>
@@ -467,8 +467,8 @@
         </header>
         <div class="composer-fields auth-form">
           <label class="auth-field" for="password-current"><span>Contraseña actual</span><input id="password-current" type="password" autocomplete="current-password" required></label>
-          <label class="auth-field" for="password-new"><span>Nueva frase de contraseña</span><input id="password-new" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
-          <label class="auth-field" for="password-confirm"><span>Confirmar contraseña</span><input id="password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <label class="auth-field" for="password-new"><span>Nueva frase de contraseña</span><input id="password-new" placeholder="Mínimo 6 caracteres" type="password" autocomplete="new-password" minlength="6" maxlength="256" required></label>
+          <label class="auth-field" for="password-confirm"><span>Confirmar contraseña</span><input id="password-confirm" type="password" autocomplete="new-password" minlength="6" maxlength="256" required></label>
           <p class="form-error" id="password-error" role="alert" hidden></p>
         </div>
         <footer class="composer-footer"><button class="secondary-button" id="password-cancel" type="button">Cancelar</button><button class="primary-button" type="submit">Actualizar</button></footer>

@@ -191,3 +191,9 @@ El [candidato fe1d3bf](https://github.com/ricardomartinez-xcode/cloudflare-serve
 Workers Builds completó el despliegue. scripts/verify_release.py confirmó la versión 5fc6be7c-4f05-4e21-99c7-0faa5e08a63f estable al 100 %, SHA-256 b884c2aea7ddb4afc205ec498c3d5d94a7a3ef798b9b0d331f677453c7486c44, 42/42 archivos públicos, configuración, recursos, nombres de secretos requeridos, observabilidad y tareas programadas. Documento de referencia para la garantía de confirmación conjunta de [lotes de D1](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
 
 Pruebas públicas de solo lectura en mail.relnets.com. Inicio y /health respondieron 200. /api/messages sin sesión respondió 401 con no-store. Chromium comprobó el enlace de registro, dominios en / y /signup y ausencia de desbordamiento horizontal a 390 y 1280 píxeles. Sin alta, autenticación, lectura de cuentas ni envío real en producción. No se midieron latencias de entrega externas ni facturación.
+
+## 2026-12-16 · Navegación, política de contraseña y SMTP2GO
+
+Antes de publicar, Playwright Chromium con API simulada comprobó Sign in, mostrar y ocultar contraseña, recuperación, Sign up y vuelta a Sign in en 320, 390, 768, 1024 y 1366 px. Se corrigieron el texto cortado del selector y la altura del formulario móvil. Las respuestas 401 eran las consultas anónimas a la sesión. El juego de pruebas de staging incluye el indicador de página, la ocultación del menú al recibir códigos y los límites del registro.
+
+El lote local de administración y transporte pasó 29 pruebas en cuatro archivos antes del cambio de contraseña. Ensayo de empaquetado del conjunto de cambios de 204,28 KiB comprimidos. Marcador D1 disponible y npm audit --omit=dev sin alertas. Consultar CI para el resultado conjunto. Se requieren pruebas de 5 y 6 caracteres, cambio con sesión autenticada, registro, restauración sintética y verificación del paquete tras publicar.

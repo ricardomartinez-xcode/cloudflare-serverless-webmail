@@ -32,7 +32,7 @@ export interface MessageRow {
 
 export type MessageListRow = Omit<
   MessageRow,
-  "body_key" | "source_key" | "envelope_sender"
+  "body_key" | "envelope_sender"
 >;
 
 export interface AttachmentRow {
@@ -59,6 +59,7 @@ export interface StoredBody {
   html?: string;
   hasHtml: boolean;
   truncated: boolean;
+  importedDate?: string | null;
 }
 
 export const MAX_RECIPIENTS = 50;

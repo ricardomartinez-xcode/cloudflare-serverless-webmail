@@ -7,6 +7,7 @@ import { retryQuarantine } from "./mail-quarantine";
 import { summarize } from "./intelligence";
 import { accountSessions } from "./account-sessions";
 import { storeInboundMessage } from "./inbound";
+import { importEml } from "./mail-import";
 import { privacyPreferences } from "./privacy";
 import {
   authenticateRequest,
@@ -176,6 +177,8 @@ async function handleFetch(
     if (url.pathname === "/api/preferences/privacy") {
       return privacyPreferences(request, env, principal);
     }
+
+    if (url.pathname === "/api/messages/import" && request.method === "POST") return importEml(request,env,principal);
 
     if (url.pathname === "/api/messages" && request.method === "GET") {
       return listMessages(request, env, principal);

@@ -261,6 +261,8 @@
       isArchived: Boolean(message.isArchived ?? message.is_archived),
       isStarred: Boolean(message.isStarred ?? message.is_starred),
       isSpam: Boolean(message.isSpam ?? message.is_spam),
+      imported: message.imported === true,
+      importedDate: typeof message.importedDate === "string" ? message.importedDate : "",
       deliveryStatus: String(message.deliveryStatus || message.delivery_status || ""),
       deliveryError: String(message.deliveryError || message.delivery_error || ""),
       hasHtml: Boolean(message.hasHtml ?? message.has_html ?? message.hasHtmlAlternative),
@@ -796,7 +798,7 @@
     card.classList.toggle("is-selected", message.id === state.selectedId);
     updateMessageCardAccessibility(card, message, message.id === state.selectedId);
 
-    const sender = createElement("span", "message-sender", senderLabel(message));
+    const sender = createElement("span", "message-sender", (message.imported?"[Importado] ":"")+senderLabel(message));
     const date = createElement("time", "message-date", formatShortDate(message.receivedAt));
     date.dateTime = message.receivedAt;
     const subject = createElement("span", "message-subject", (message.isStarred ? "★ " : "") + message.subject);
@@ -1016,7 +1018,7 @@
     trash.setAttribute("aria-label", trashLabel);
     if (state.folder === "trash") unread.hidden = true;
     const writable = activeMailbox() && activeMailbox().status === "active" && activeMailbox().role !== "readonly";
-    reply.hidden = !writable;
+    reply.hidden = !writable || message.imported;
     unread.hidden = unread.hidden || !writable;
     trash.hidden = !writable;
     append(toolbar, reply, unread, spacer, trash);
@@ -1041,6 +1043,7 @@
     append(senderCopy, primary, details);
     append(senderRow, avatar, senderCopy);
     append(head, title, senderRow);
+    if(message.imported)head.append(createElement("p","field-help","Copia importada · Remitente no verificado"+(message.importedDate?" · Fecha original declarada: "+formatFullDate(message.importedDate):"")));
     if (writable && !message.isDeleted && !message.isSpam) {
       const flags=createElement("div","message-flags");
       const flag=(action,label)=>{
@@ -1637,6 +1640,52 @@
       // The login endpoint remains the authority if optional challenge config cannot load.
     }
   }
+
+  const connectDialog=byId("mail-connect-dialog"),connectFile=byId("mail-connect-file"),connectStatus=byId("mail-connect-status"),connectSubmit=byId("mail-connect-submit");
+  let connectMailbox=null,connectBusy=false;
+  const connectGuides={
+    gmail:["En Gmail abre Configuración → Ver todos los ajustes → Reenvío y correo POP/IMAP. Agrega el destino, confirma el mensaje de verificación recibido en RelNets y activa el reenvío conservando una copia.","https://support.google.com/mail/answer/10957?hl=es"],
+    outlook:["En Outlook abre Configuración → Correo → Reenvío. Activa el reenvío al destino y conserva una copia de los mensajes.","https://support.microsoft.com/es-es/outlook/turn-on-or-off-automatic-forwarding-in-outlook-com"],
+    icloud:["En iCloud Mail abre Configuración → Reenvío de correo. Activa el reenvío al destino sin eliminar los mensajes originales.","https://support.apple.com/es-mx/guide/icloud/mm6b1a3960/icloud"],
+    other:["Consulta los ajustes de reenvío de tu proveedor. Usa solo una cuenta que administras y conserva los mensajes originales.",""]
+  };
+  function connectGuide(){
+    const [instructions,href]=connectGuides[byId("mail-connect-provider").value]||connectGuides.other;
+    byId("mail-connect-instructions").textContent=instructions;
+    const help=byId("mail-connect-help");help.hidden=!href;
+    if(href)help.href=href;else help.removeAttribute("href");
+  }
+  byId("mail-connect-provider").addEventListener("change",connectGuide);
+  byId("mail-connect-button").onclick=()=>{
+    const mailbox=activeMailbox();
+    if(!mailbox||mailbox.status!=="active")return showToast("Selecciona un buzón activo.",true);
+    if(mailbox.role!=="owner")return showToast("Solo el propietario puede transferir correo.",true);
+    connectMailbox={id:mailbox.id,address:mailbox.address};
+    byId("mail-connect-destination").textContent=mailbox.address;
+    connectFile.value="";connectStatus.textContent="";connectGuide();connectDialog.showModal();
+  };
+  byId("mail-connect-close").onclick=()=>{if(!connectBusy)connectDialog.close();};
+  connectDialog.addEventListener("cancel",event=>{if(connectBusy)event.preventDefault();});
+  byId("mail-connect-copy").onclick=async()=>{
+    if(!connectMailbox)return;
+    try{await navigator.clipboard.writeText(connectMailbox.address);connectStatus.textContent="Dirección copiada.";}
+    catch{connectStatus.textContent="Copia manualmente la dirección del destino.";}
+  };
+  byId("mail-connect-archive").onclick=()=>{if(!connectBusy){connectDialog.close();switchFolder("archive");}};
+  byId("mail-connect-import").addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(connectBusy||!connectMailbox||activeMailbox()?.id!==connectMailbox.id)return;
+    const file=connectFile.files[0];
+    if(!file||!file.name.toLowerCase().endsWith(".eml")||file.size<1||file.size>2*1024*1024){connectStatus.textContent="Selecciona un archivo EML de hasta 2 MiB.";return;}
+    connectBusy=true;connectSubmit.disabled=true;connectStatus.textContent="Importando copia…";
+    try{
+      const result=await apiFetch("/api/messages/import?mailboxId="+encodeURIComponent(connectMailbox.id),{method:"POST",headers:{"Content-Type":"message/rfc822"},body:file,signal:AbortSignal.timeout(30000)});
+      connectStatus.textContent=result.duplicate?"Esta copia ya estaba importada.":"Copia importada en Archivados.";
+      connectFile.value="";
+      if(state.folder==="archive")loadMessages();
+    }catch(error){connectStatus.textContent=friendlyError(error,"No se confirmó la importación. Puedes repetir el mismo archivo sin duplicarlo.");}
+    finally{connectBusy=false;connectSubmit.disabled=false;}
+  });
 
   const privacyDialog = byId("privacy-dialog");
   const privacyForm = byId("privacy-form");

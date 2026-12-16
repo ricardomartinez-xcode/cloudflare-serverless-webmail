@@ -37,3 +37,13 @@ before and after each synthetic request, with an eight-second deadline.
 MaxConnections=1, UID firewall, IP pin, port restrictions and resource limits
 are unchanged. Do not raise the connection cap to work around this race.
 No private content is retried automatically.
+
+### Diagnóstico y selección de destinos
+El lector muestra el nombre exacto del dominio incluso cuando solo hay uno,
+sin consultar servidores externos ni exponer parámetros de URL. La confirmación
+del proxy enumera los dominios seleccionados. El panel distingue el piloto
+sintético de la activación para correos reales, indica el número de dominios
+configurados en el Worker y fecha la consulta. Mail Engine identifica resultados
+anteriores reutilizados por la limitación de frecuencia y el estado del análisis
+de adjuntos. Estos cambios no autorizan nuevos destinos ni activan el proxy,
+no inspeccionan buzones desde administración y no requieren migración.

@@ -289,12 +289,18 @@ window.mailReader = (() => {
           selector.append(label);
         }
         controls.append(selector);
+      } else if (approved.size === 1) {
+        // Show the exact hostname without fetching any remote content.
+        const domain = document.createElement("span");
+        domain.textContent = "Dominio de imágenes: " + [...approved][0] + ". ";
+        controls.append(domain);
       }
       button.textContent = requestImage ? "Cargar imágenes mediante proxy ("+reader.images+")" : "Cargar imágenes externas (" + reader.images + ")";
       button.onclick = async () => {
         if (!approved.size || loadingEmbedded) return;
         if(requestImage){
-          if(!confirm("El proxy evita una conexión directa de tu dispositivo, pero la URL puede identificar la apertura del mensaje. ¿Cargar imágenes de los dominios elegidos?"))return;
+          if(!confirm("El proxy evita una conexión directa de tu dispositivo, pero la URL puede identificar la apertura del mensaje. " +
+            "Dominios elegidos para esta vista (" + approved.size + ")\n" + [...approved].join("\n") + "\n¿Continuar?"))return;
           button.disabled=true;
           selector.remove();
           const failures=await reader.loadProxy(approved,requestImage);

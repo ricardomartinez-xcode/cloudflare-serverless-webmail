@@ -197,3 +197,18 @@ Pruebas públicas de solo lectura en mail.relnets.com. Inicio y /health respondi
 Antes de publicar, Playwright Chromium con API simulada comprobó Sign in, mostrar y ocultar contraseña, recuperación, Sign up y vuelta a Sign in en 320, 390, 768, 1024 y 1366 px. Se corrigieron el texto cortado del selector y la altura del formulario móvil. Las respuestas 401 eran las consultas anónimas a la sesión. El juego de pruebas de staging incluye el indicador de página, la ocultación del menú al recibir códigos y los límites del registro.
 
 El lote local de administración y transporte pasó 29 pruebas en cuatro archivos antes del cambio de contraseña. Ensayo de empaquetado del conjunto de cambios de 204,28 KiB comprimidos. Marcador D1 disponible y npm audit --omit=dev sin alertas. Consultar CI para el resultado conjunto. Se requieren pruebas de 5 y 6 caracteres, cambio con sesión autenticada, registro, restauración sintética y verificación del paquete tras publicar.
+
+### Cierre del PR 43
+
+El [CI del candidato](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49704178765) y el [CI de main](https://github.com/ricardomartinez-xcode/cloudflare-serverless-webmail/actions/runs/49704560268) pasaron con 97 pruebas del Worker en 14 archivos, 11 de Mail Engine y 7 del verificador en cada ejecución. Incluyen los límites de contraseña de cuenta, el cambio con sesión válida, la verificación de permisos del diagnóstico y los contadores rodantes. Staging superó la restauración sintética, WebAuthn, el intercambio interno con aislamiento y Chromium a 390 y 1280 px.
+
+Workers Builds completó el despliegue de f076584. scripts/verify_release.py confirmó la versión 4b1b48d7-dd80-4f1a-8a90-a20def1bafc3 estable, el SHA-256 b9a45a3b26cb91f6f49c193f9894e75e4cb3fffc5db264997d4f76e21f02e509, los 54 archivos públicos, los recursos, las variables, los nombres de secretos necesarios, la observabilidad y las tareas programadas.
+
+| Comprobación pública en producción | Resultado |
+| --- | --- |
+| Inicio y salud | HTTP 200. Buzón sin sesión 401 y no-store. |
+| Acceso y registro | Chromium con Playwright a 320, 390, 768 y 1366 px. Título, menú activo, enlaces, ambos dominios, botón de contraseña, recuperación y regreso a inicio correctos. Sin errores de ejecución ni desbordamiento horizontal. Solo se observaron 401 esperados de la sesión anónima en consola. |
+| Identidad | SVG, ICO, PNG y WOFF2 con respuesta 200 y tipo esperado. |
+| Política | API y ocho campos de cuenta con mínimo 6 y máximo 256. La comprobación inicial también seleccionaba la confirmación de OpenPGP. Se corrigió el selector y se repitió la prueba. El secreto de cifrado sigue independiente. |
+
+Solo lectura pública. Sin altas reales, uso de códigos privados ni envíos. No se evaluaron Safari, dispositivos físicos o aceptación real del desafío de producción. El mínimo solicitado está por debajo de las recomendaciones de [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html). Se recomiendan frases únicas largas y MFA.

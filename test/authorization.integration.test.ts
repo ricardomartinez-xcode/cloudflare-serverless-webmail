@@ -283,12 +283,10 @@ describe("message-scoped inline images", () => {
   });
 });
 
-describe("opt-in internal mail", () => {
+describe("hosted internal mail", () => {
   const localEnv = new Proxy(env, {get(target,prop,receiver) {
-    if (prop === "INTERNAL_MAIL_ENABLED") return "true";
     if (prop === "SMTP2GO_ENABLED") return "true";
     if (prop === "SMTP2GO_API_KEY" || prop === "SEND_EMAIL") throw new Error("External transport accessed");
-    if (prop === "MAIL_DOMAINS") return "relnets.com,relead.com.mx";
     return Reflect.get(target,prop,receiver);
   }}) as Env;
   const target = "internal-fixture@relnets.com";
@@ -343,6 +341,9 @@ describe("opt-in internal mail", () => {
       expect(response.status).toBe(201);
       const sent=await response.json<{id:string;messageId:string;transport:string}>();
       expect(sent.transport).toBe("internal");
+      const audit=await env.WEBMAIL_DB.prepare("SELECT metadata_json FROM audit_logs WHERE resource_id=? AND action='mail.send_attempted'")
+        .bind(sent.id).first<string>("metadata_json");
+      expect(JSON.parse(audit!)).toEqual({mailboxId:firstMailbox,transport:"internal",recipientCount:3});
       expect((await f.send(target,alias)).status).toBe(200);
       const rows=await env.WEBMAIL_DB.prepare("SELECT id,mailbox_id,direction,bcc_json,body_key FROM messages WHERE message_id=?")
         .bind(sent.messageId).all<{id:string;mailbox_id:string;direction:string;bcc_json:string;body_key:string}>();
@@ -359,6 +360,48 @@ describe("opt-in internal mail", () => {
       await env.MAIL_STORE.delete(original.body_key);
       expect(await env.MAIL_STORE.head(recipient.body_key)).not.toBeNull();
     } finally {await f.cleanup();}
+  });
+
+  it("aborts every copy if the sender loses write access before commit",async()=>{
+    const f=await fixture();
+    const db=env.WEBMAIL_DB;
+    try {
+      await db.prepare(`CREATE TRIGGER fixture_revoke_write AFTER INSERT ON messages
+        WHEN NEW.direction='outbound' AND NEW.subject='Synthetic internal fixture'
+        BEGIN UPDATE mailbox_members SET role='readonly' WHERE mailbox_id=NEW.mailbox_id; END`).run();
+      const response=await f.send(target,"","",false);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({code:"mailbox_changed"});
+      expect(await db.prepare("SELECT count(*) n FROM messages WHERE subject='Synthetic internal fixture'").first("n")).toBe(0);
+    } finally {
+      await db.prepare("DROP TRIGGER IF EXISTS fixture_revoke_write").run();
+      await f.cleanup();
+    }
+  });
+
+  it("delivers a managed reply to an individual inbox and respects its quota",async()=>{
+    const f=await fixture();
+    const db=env.WEBMAIL_DB;
+    try {
+      await db.prepare("INSERT INTO tenant_signups VALUES(?,?,'relnets.com',?,?)")
+        .bind(f.reader,secondMailbox,"native:"+f.reader,new Date().toISOString()).run();
+      await db.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,raw_size,delivery_status,subject)
+        VALUES (?,?,?,'inbound','','','fixture-only',?,20971520,'received','Synthetic internal fixture')`)
+        .bind(crypto.randomUUID(),secondMailbox,target,new Date().toISOString()).run();
+      const rejected=await f.send(target,"","",false);
+      expect(rejected.status).toBe(413);
+      expect(await rejected.json()).toMatchObject({code:"mailbox_full"});
+      expect(await db.prepare("SELECT id FROM messages WHERE client_request_id=?").bind(f.requestId).first()).toBeNull();
+      await db.prepare("UPDATE messages SET raw_size=1 WHERE mailbox_id=? AND body_key='fixture-only'").bind(secondMailbox).run();
+      const response=await f.send(target,"","",false);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({transport:"internal"});
+      expect(await db.prepare("SELECT count(*) n FROM messages WHERE mailbox_id=? AND sender=? AND subject='Synthetic internal fixture'")
+        .bind(secondMailbox,source).first("n")).toBe(1);
+    } finally {
+      await db.prepare("DELETE FROM tenant_signups WHERE user_id=?").bind(f.reader).run();
+      await f.cleanup();
+    }
   });
 
   it("rejects unknown or disabled internal targets and mixed destinations without external fallback",async()=>{

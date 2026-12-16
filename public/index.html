@@ -8,13 +8,13 @@
     <meta name="description" content="Webmail privado y administración de buzones de Relnets.">
     <title>Relnets Mail</title>
     <link rel="stylesheet" href="/styles.css?v=20261214d">
-    <link rel="stylesheet" href="/hosting.css?v=20261130d">
+    <link rel="stylesheet" href="/hosting.css?v=20261216a">
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
     <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261215b" defer></script>
+    <script src="/app.js?v=20261216a" defer></script>
     <script src="/hosting.js?v=20261130d" defer></script>
   </head>
   <body>
@@ -145,6 +145,11 @@
           <select id="mailbox-select" aria-describedby="mailbox-access-note"></select>
         </label>
         <p class="mailbox-access-note" id="mailbox-access-note"></p>
+        <div id="mailbox-storage" hidden>
+          <span id="storage-usage"></span>
+          <meter id="storage-meter" aria-labelledby="storage-usage" min="0" hidden></meter>
+          <strong id="storage-warning" hidden></strong>
+        </div>
 
         <button class="primary-button compose-button" id="compose-button" type="button">
           <img class="button-icon" src="/icons/plus.svg" alt="">

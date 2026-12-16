@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { expect, it, vi, afterEach, beforeEach } from "vitest";
+import { enforceIndividualQuota, INDIVIDUAL_LIMIT, quotaRejected } from "../src/individual-quota";
 import worker from "../src/index";
 import { resolveActiveRecipient } from "../src/authorization";
 
@@ -68,7 +69,7 @@ it("creates two private inboxes, limits daily signups, delivers internally and r
   expect(auth.status).toBe(200);
   const cookie=auth.headers.get("set-cookie")!.split(";")[0];
   const session=await call("/api/auth/session",{headers:{cookie}});
-  await expect(session.json()).resolves.toMatchObject({user:{globalRole:"user",login:address},internalOnly:true,mailboxes:[{id:owner!.id,role:"owner"}]});
+  await expect(session.json()).resolves.toMatchObject({user:{globalRole:"user",login:address},internalOnly:true,internalDomains:domains,mailboxes:[{id:owner!.id,role:"owner"}]});
   expect((await call("/api/messages?mailboxId="+peer!.id,{headers:{cookie}})).status).toBe(403);
   const csrf=(await auth.json<{csrfToken:string}>()).csrfToken;
   const send=(to:string)=>{
@@ -78,6 +79,10 @@ it("creates two private inboxes, limits daily signups, delivers internally and r
   };
   expect((await send("nobody@example.test")).status).toBe(403);
   await expect((await send(peer!.address)).json()).resolves.toMatchObject({transport:"internal",accepted:true});
+  const page=await call("/api/messages?folder=sent&mailboxId="+owner!.id,{headers:{cookie}});
+  const used=await env.WEBMAIL_DB.prepare("SELECT SUM(raw_size) n FROM messages WHERE mailbox_id=?").bind(owner!.id).first<number>("n");
+  expect(used).toBeGreaterThan(0);
+  expect(await page.json()).toMatchObject({mailboxId:owner!.id,storage:{usedBytes:used,limitBytes:INDIVIDUAL_LIMIT},counts:{sent:1}});
   await env.WEBMAIL_DB.prepare("UPDATE messages SET raw_size=20971520 WHERE mailbox_id=?").bind(peer!.id).run();
   expect((await send(peer!.address)).status).toBe(413);
   const reset=(domain:string)=>post("/api/auth/recovery-code",{identifier:"luna",domain,code:codes[0]});
@@ -95,4 +100,28 @@ it("protects aliases and commits only one concurrent claim on an address",async(
   const results=await Promise.all([signup("individual"),signup("individual")]);
   expect(results.map(r=>r.status).sort()).toEqual([201,409]);
   expect(await db.prepare("SELECT COUNT(*) n FROM users WHERE login IN ('taken@relnets.com','individual@relnets.com')").first("n")).toBe(1);
+});
+
+it("rolls back concurrent deliveries above 20 MiB and accepts the exact boundary",async()=>{
+  challenge();
+  expect((await signup("quotabox")).status).toBe(201);
+  const mailbox=(await resolveActiveRecipient(enabled,"quotabox@relnets.com"))!;
+  const db=env.WEBMAIL_DB;
+  const deliver=(bytes:number)=>{
+    const id=crypto.randomUUID();
+    return db.batch([
+      db.prepare(`INSERT INTO messages(id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,received_at,raw_size,delivery_status)
+        VALUES (?,?,?,'inbound','','','quota-test',?,?,'received')`)
+        .bind(id,mailbox.id,mailbox.address,new Date().toISOString(),bytes),
+      enforceIndividualQuota(enabled,id,[mailbox.id])
+    ]);
+  };
+  const mib=1024*1024;
+  const deliveries=await Promise.allSettled([deliver(11*mib),deliver(11*mib)]);
+  expect(deliveries.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+  expect(deliveries.some(r=>r.status==="rejected" && quotaRejected(r.reason))).toBe(true);
+  await deliver(9*mib);
+  await expect(deliver(1)).rejects.toThrow(/messages.raw_size/);
+  expect(await db.prepare("SELECT count(*) n, SUM(raw_size) bytes FROM messages WHERE mailbox_id=?")
+    .bind(mailbox.id).first()).toEqual({n:2,bytes:INDIVIDUAL_LIMIT});
 });

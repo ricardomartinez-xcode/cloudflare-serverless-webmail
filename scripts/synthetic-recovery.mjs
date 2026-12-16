@@ -178,6 +178,9 @@ export async function checkRecovery(sourceDir, destinationDir) {
     console.log("Synthetic recovery OK: rejected invalid snapshots, restored 2 rows and 3 objects");
     const owner = await newOwner(db, mailboxId, address);
     const other = await newOwner(db, otherId, otherAddress);
+    await db.prepare(`INSERT INTO tenant_signups(user_id,mailbox_id,tenant_domain,verified_contact_hash,created_at)
+      SELECT id,?,'mailbox.test','native:'||id,? FROM users WHERE email=?`)
+      .bind(otherId,new Date().toISOString(),otherAddress).run();
     return async (origin,browser) => {
       const previousSession = await verifyRestoredMail(origin, owner, other, snapshot.objects[2].hash);
       await testProtection(browser, origin, owner, previousSession);
@@ -195,8 +198,10 @@ async function verifyRestoredMail(origin, owner, other, imageHash) {
     assert.equal(response.status, 200, "Local login");
     const cookie = response.headers.get("set-cookie")?.split(";")[0];
     assert.ok(cookie);
-    return async (path, status = 200) => {
-      const result = await fetch(origin + path, {headers:{cookie}, redirect:"error"});
+    const {csrfToken} = await response.json();
+    return async (path, status = 200, form = null) => {
+      const init = form ? {method:"POST",body:form,headers:{cookie,origin,"x-csrf-token":csrfToken}} : {headers:{cookie}};
+      const result = await fetch(origin + path, {...init, redirect:"error"});
       assert.equal(result.status, status, path);
       assert.match(result.headers.get("cache-control") || "", /no-store/);
       return result;
@@ -225,5 +230,26 @@ async function verifyRestoredMail(origin, owner, other, imageHash) {
     await (await separate(path, 403)).arrayBuffer();
   }
   console.log("Restored Worker OK: two native logins, inbox, body, attachment, CID and mailbox isolation");
+  async function deliver(sender, recipient, fromId, to, subject) {
+    const form = new FormData();
+    for (const [key,value] of Object.entries({mailboxId:fromId,to,subject,text:"Local test",clientRequestId:randomUUID()})) {
+      form.set(key,value);
+    }
+    const result = await (await sender("/api/messages/send",201,form)).json();
+    assert.equal(result.transport,"internal");
+    const incoming = await (await recipient("/api/messages?folder=inbox")).json();
+    const copies = incoming.messages.filter(row=>row.subject===subject);
+    assert.equal(copies.length,1);
+    const path = "/api/messages/"+copies[0].id;
+    assert.equal((await (await recipient(path)).json()).text,"Local test");
+    await sender(path,403);
+    return incoming;
+  }
+  const peer = await deliver(allowed,separate,mailboxId,"separate@mailbox.test","Synthetic greeting");
+  assert.equal(peer.storage.limitBytes,20*1024*1024);
+  assert.ok(peer.storage.usedBytes>0);
+  const reply = await deliver(separate,allowed,peer.mailboxId,address,"Synthetic reply");
+  assert.equal(reply.storage.limitBytes,null);
+  console.log("Internal round trip OK, managed and individual inboxes isolated");
   return allowed;
 }

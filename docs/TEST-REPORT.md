@@ -173,3 +173,13 @@ Primera ejecución local de test/oidc-link.integration.test.ts aprobada con clav
 | Interfaz | scripts/test-individual.mjs y scripts/test-staging.mjs aprobaron el flujo en Chromium a 390 y 1280 px, incluida la confirmación de códigos. Este caso simula tanto el formulario remoto como el desafío. La integración del Worker usa D1 local con Siteverify simulado. |
 
 Pendientes de validación independiente una alta humana con un desafío real, entrega externa entrante y consumo sostenido. No almacenar en el informe direcciones de personas, contraseñas, códigos o respuestas completas del proveedor.
+
+## 2026-12-16 · Entrega interna y almacenamiento
+
+| Control | Resultado previo a publicación | Evidencia y límite |
+| --- | --- | --- |
+| Worker local, selección de autorización y registro | 38 pruebas aprobadas en 3 archivos | Entrega entre dominios, permisos revocados durante el lote, CCO, alias, reintento, contenido independiente, respuesta administrada y buzón lleno. La primera ejecución falló al esperar un contador que safeMetadata descarta. Se corrigió la expectativa sin ampliar los datos auditados. |
+| D1 sintético | Incluido en las 38 | De dos lotes concurrentes de 11 MiB entra uno. Se añaden 9 MiB y se rechaza un byte más. Tamaños lógicos simulados. |
+| Tipos, UI, lector, patrones de secretos | Aprobados | No cubre todos los formatos de credencial. |
+| Dependencias de ejecución y dry-run | npm audit --omit=dev sin alertas, 203.63 KiB gzip | Sin migraciones nuevas. Marcador D1 Time Travel disponible. Sin restauración de producción. |
+| Staging y navegador | Ejecutar en CI | scripts/synthetic-recovery.mjs y scripts/test-privacy-ui.mjs prueban ida y vuelta, medidor y destinos mixtos. Sin envíos externos. |

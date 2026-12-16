@@ -1,6 +1,6 @@
 import { individualOverQuota, enforceIndividualQuota, quotaRejected } from "./individual-quota";
 import { planInternalMail, prepareInternalCopies } from "./internal-mail";
-import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go, smtp2goCycle } from "./smtp2go";
+import { smtp2goEnabled, reserveSmtp2go, sendSmtp2go, smtp2goCycle, SMTP2GO_RESERVE } from "./smtp2go";
 import { blockedAttachment, contentBlock } from "./attachment-policy";
 import type { StoredBody } from "./types";
 import type { Principal } from "./types";
@@ -222,7 +222,7 @@ export async function sendMessage(
     // A provider-side check supplements the atomic local reservation. It is not
     // a substitute for the provider's hard free-plan limit.
     const cycle=await smtp2goCycle(env);
-    if (!cycle || cycle.remaining-totalRecipients<100) return json({code:"smtp2go_quota",error:"Cuota externa no disponible o reserva mensual alcanzada."},429);
+    if (!cycle || cycle.remaining-totalRecipients<SMTP2GO_RESERVE) return json({code:"smtp2go_quota",error:"Cuota externa no disponible o reserva mensual alcanzada."},429);
   }
   await limitSignupSend(env, principal.user.id, totalRecipients);
   const replyToCandidate = normalizeAddress(formString(form, "replyTo"));

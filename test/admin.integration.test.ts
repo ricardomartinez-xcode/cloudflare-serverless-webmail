@@ -227,3 +227,44 @@ describe("administrative users and mailboxes", () => {
     expect(session?.revocation_reason).toBe("user_disabled");
   });
 });
+
+describe("SMTP2GO diagnostics", () => {
+  it("checks role and CSRF before contacting the provider", async () => {
+    const req = new Request("https://mail.relnets.com/api/admin/smtp2go",{method:"POST"});
+    const user = {...admin, user:{...admin.user,globalRole:"user" as const}};
+    await expect(handleAdminRequest(req,env,user)).rejects.toMatchObject({status:403,code:"admin_required"});
+    await expect(handleAdminRequest(req,env,admin)).rejects.toMatchObject({status:403});
+    const unconfigured=await request("/api/admin/smtp2go","POST",{});
+    expect(await unconfigured!.json()).toEqual({configured:false,enabled:false,cycle:null});
+  });
+
+  it("reports only hosted domains and aggregate budgets without sending or returning credentials",async()=>{
+    const settings={...env,SMTP2GO_API_KEY:"synthetic-test-only",SMTP2GO_SENDER_DOMAINS:"relnets.com,other.test"} as Env;
+    const probe=()=>handleAdminRequest(new Request("https://mail.relnets.com/api/admin/smtp2go",{
+      method:"POST",headers:{"x-csrf-token":csrfToken,origin:"https://mail.relnets.com"}
+    }),settings,admin);
+    const upstream=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({
+      data:{cycle_max:1000,cycle_used:880,cycle_remaining:120}
+    }));
+    const db=env.WEBMAIL_DB;
+    await db.prepare("DELETE FROM mail_smtp2go_probe").run();
+    try {
+      await db.prepare("INSERT INTO smtp2go_attempts VALUES('today',unixepoch(),16),('earlier',unixepoch()-100000,30),('expired',unixepoch()-3000000,33)").run();
+      const result=await probe();
+      const data=await result!.json();
+      expect(result!.status).toBe(200);
+      expect(data).toMatchObject({configured:true,enabled:false,budget:{
+        dayUsed:16,monthUsed:46,dayLimit:180,monthLimit:900,remaining:20,reserve:100,
+        domains:["relnets.com"],individualInternalOnly:true
+      }});
+      expect(JSON.stringify(data)).not.toContain("synthetic-test-only");
+      expect((await probe())!.status).toBe(429);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(upstream.mock.calls[0][0]).toBe("https://api.smtp2go.com/v3/stats/email_cycle");
+    } finally {
+      upstream.mockRestore();
+      await db.prepare("DELETE FROM smtp2go_attempts").run();
+      await db.prepare("DELETE FROM mail_smtp2go_probe").run();
+    }
+  });
+});

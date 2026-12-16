@@ -2169,10 +2169,24 @@
     smtpProbeStatus.textContent="Consultando cuota del proveedor…";
     try{
       const report=await apiFetch("/api/admin/smtp2go",{method:"POST",body:JSON.stringify({})});
-      smtpProbeStatus.textContent=!report.configured?"Falta configurar la credencial SMTP2GO."
-        :report.cycle?("Cuota: "+report.cycle.used+" de "+report.cycle.maximum+". "+(report.enabled?"Envío habilitado.":"Envío deshabilitado."))
-        :"No se pudo verificar la cuota.";
-    }catch{smtpProbeStatus.textContent="No se pudo verificar SMTP2GO.";}
+      if (!report.configured) {
+        smtpProbeStatus.textContent = "Falta configurar la credencial SMTP2GO.";
+        return;
+      }
+      const { budget, cycle } = report;
+      const policy = budget.individualInternalOnly ? "Las cuentas individuales solo envían dentro de Mail." : "";
+      smtpProbeStatus.textContent = [
+        report.enabled ? "Transporte SMTP2GO activado." : "Transporte SMTP2GO desactivado.",
+        "Dominios configurados en Mail: " + (budget.domains.join(", ") || "ninguno") + ".",
+        `Uso del ciclo: ${cycle.used} de ${cycle.maximum}. Reserva: ${budget.reserve}.`,
+        `Destinatarios en 24 h: ${budget.dayUsed} de ${budget.dayLimit}. En 31 días: ${budget.monthUsed} de ${budget.monthLimit}.`,
+        `Margen estimado de cuota: ${budget.remaining} destinatarios. La cuota no garantiza entrega.`,
+        policy
+      ].join("\n");
+    } catch (error) {
+      smtpProbeStatus.textContent = error.status === 429 ? "Espera un minuto para repetir la consulta."
+        : "No se pudo verificar la cuota de SMTP2GO. El diagnóstico no envía correo.";
+    }
     finally{smtpProbeButton.disabled=false;}
   });
 

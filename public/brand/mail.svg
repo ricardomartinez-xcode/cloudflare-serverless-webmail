@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 84" width="80" height="84">
+  <title>RelNets Mail</title>
+  <defs>
+    <linearGradient id="base" x2=".8" y2="1">
+      <stop stop-color="#19daff"/><stop offset=".6" stop-color="#0056ff"/><stop offset="1" stop-color="#6625f5"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#5afaff"/><stop offset=".55" stop-color="#10c5ff"/><stop offset="1" stop-color="#008aff"/>
+    </linearGradient>
+    <linearGradient id="back" x1=".3" y1=".2" x2="1" y2=".6">
+      <stop stop-color="#004eff"/><stop offset=".44" stop-color="#4661ff"/><stop offset="1" stop-color="#aa37ff"/>
+    </linearGradient>
+    <clipPath id="hex"><path d="M36 2Q40 0 44 2L74 18Q78 20 78 25V59Q78 64 74 66L44 82Q40 84 36 82L6 66Q2 64 2 59V25Q2 20 6 18Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#hex)">
+    <path fill="url(#base)" d="M0 0H80V84H0Z"/>
+    <path fill="url(#fold)" d="M0 19 40 -1 80 19 40 47Z"/>
+    <path fill="#fff" opacity=".1" d="M40 0V46L79 19Z"/>
+    <path fill="#002796" opacity=".43" d="M12 26 40 45 68 26V60H12Z"/>
+    <path fill="url(#back)" d="M0 66 40 39 80 66 40 86Z"/>
+    <path fill="#fff" opacity=".1" d="M40 41V84L0 65Z"/>
+    <path fill="#a5daff" d="M14 26 24 35V50L14 57ZM66 26 56 35V50L66 57Z"/>
+    <path fill="white" d="M14 26 40 41 66 26 66 36 43 53Q40 55 37 53L14 36Z"/>
+  </g>
+</svg>

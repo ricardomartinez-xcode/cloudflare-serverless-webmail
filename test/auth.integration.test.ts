@@ -184,6 +184,22 @@ describe("native login and sessions", () => {
 });
 
 describe("one-time setup and recovery", () => {
+  it("advertises the native password bounds and applies them on change", async () => {
+    const config = await dispatch("/api/auth/config", {});
+    expect(await config.json()).toMatchObject({password:{minLength:6,maxLength:256}});
+    const user = await createUser();
+    const {cookie,body} = await login("alice",user.password);
+    const change = (newPassword:string) => dispatch("/api/auth/change-password", {
+      method:"POST",
+      headers:{origin:"https://mail.relead.com.mx","content-type":"application/json",cookie,"x-csrf-token":body.csrfToken!},
+      body:JSON.stringify({currentPassword:user.password,newPassword})
+    });
+    expect((await change("short")).status).toBe(400);
+    const six = crypto.randomUUID().slice(0,6);
+    expect((await change(six)).status).toBe(200);
+    expect((await login("alice",six)).response.status).toBe(200);
+  });
+
   it("consumes an initial setup token only once", async () => {
     const user = await createUser({ status: "pending" });
     const token = randomToken();
@@ -196,11 +212,12 @@ describe("one-time setup and recovery", () => {
       crypto.randomUUID(), user.id, await sha256(token),
       new Date(Date.now() + 60_000).toISOString(), timestamp
     ).run();
-    const setupRequest = () => dispatch("/api/auth/setup", {
+    const setupRequest = (password = "a".repeat(6)) => dispatch("/api/auth/setup", {
       method: "POST",
       headers: { origin: "https://mail.relead.com.mx", "content-type": "application/json" },
-      body: JSON.stringify({ token, password: "nueva frase de acceso segura", displayName: "Alice" })
+      body: JSON.stringify({ token, password, displayName: "Alice" })
     });
+    expect((await setupRequest("short")).status).toBe(400);
     expect((await setupRequest()).status).toBe(200);
     expect((await setupRequest()).status).toBe(400);
     const active = await env.WEBMAIL_DB.prepare("SELECT status, password_hash FROM users WHERE id = ?")

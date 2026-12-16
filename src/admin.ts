@@ -1,5 +1,5 @@
 import { probeImageProxy } from "./image-proxy";
-import { smtp2goCycle } from "./smtp2go";
+import { smtp2goBudget, smtp2goCycle } from "./smtp2go";
 import { readEngineProbe, runEngineProbe } from "./mail-engine";
 import type { GlobalRole, MailboxRole, Principal, UserRow } from "./types";
 import {
@@ -666,7 +666,8 @@ export async function handleAdminRequest(
     ).bind(now,now-60).first();
     if(!claimed)return json({error:"Diagnóstico limitado a una vez por minuto."},429);
     const cycle=await smtp2goCycle(env);
-    return json({configured:true,enabled:env.SMTP2GO_ENABLED==="true",cycle},cycle?200:503);
+    const budget=await smtp2goBudget(env,cycle);
+    return json({configured:true,enabled:env.SMTP2GO_ENABLED==="true",cycle,budget},cycle?200:503);
   }
   if (path === "/api/admin/mail-engine" && request.method === "GET") {
     return json({result:await readEngineProbe(env),scanEnabled:env.MAIL_ENGINE_SCAN_ENABLED==="true"});

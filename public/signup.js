@@ -16,6 +16,7 @@
   }
   function complete({address,codes}) {
     form.reset();
+    el("entry-nav").hidden = true;
     form.hidden = el("signup-form").hidden = el("back").hidden = status.hidden = true;
     el("signup-title").textContent = "Guarda tus códigos";
     el("created").textContent = "Tu buzón está listo · " + address;

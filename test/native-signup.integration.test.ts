@@ -104,7 +104,7 @@ it("protects aliases and commits only one concurrent claim on an address",async(
 
 it("rolls back concurrent deliveries above 20 MiB and accepts the exact boundary",async()=>{
   challenge();
-  expect((await signup("quotabox")).status).toBe(201);
+  expect((await signup("quotabox",domains[0],{password:crypto.randomUUID().slice(0,6)})).status).toBe(201);
   const mailbox=(await resolveActiveRecipient(enabled,"quotabox@relnets.com"))!;
   const db=env.WEBMAIL_DB;
   const deliver=(bytes:number)=>{

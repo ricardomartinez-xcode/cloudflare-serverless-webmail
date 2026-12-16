@@ -2,7 +2,7 @@
 
 ## Registro abierto sin correo externo
 
-La página /signup permite elegir una dirección libre de relnets.com o relead.com.mx y una contraseña de al menos 12 caracteres. El usuario guarda cinco códigos de recuperación antes de iniciar sesión por correo completo o por nombre y dominio. Cada código se consume una vez. La aplicación solo conserva los hashes. Si se cierra la página sin guardarlos, no se pueden volver a mostrar. El flujo no verifica la identidad civil ni la pertenencia del usuario a RelNets.
+La página /signup permite elegir una dirección libre de relnets.com o relead.com.mx y una contraseña de 6 a 256 caracteres. El usuario guarda cinco códigos de recuperación antes de iniciar sesión por correo completo o por nombre y dominio. Cada código se consume una vez. La aplicación solo conserva los hashes. Si se cierra la página sin guardarlos, no se pueden volver a mostrar. El flujo no verifica la identidad civil ni la pertenencia del usuario a RelNets.
 
 El Worker solo acepta POST JSON desde el origen de producción con el mismo Origin. El alta requiere EMAIL_ROUTING_MODE en catch_all, NATIVE_SIGNUP_DOMAINS, la clave pública de Turnstile y el secreto TURNSTILE_SECRET_KEY. Las altas no dependen de SSO, SMTP, Astraea ni Hermes. El interruptor MAIL_SIGNUP_ENABLED controla exclusivamente la alternativa OIDC. El registro de administradores está excluido.
 

@@ -23,3 +23,13 @@ El lector y el asistente bloquean respuestas a copias importadas. La API tambié
 ### Exportar texto
 
 El propietario puede descargar una copia EML desde el lector con confirmación cuando el texto está disponible y completo. El navegador genera un archivo nuevo con asunto, fecha, remitente, direcciones visibles simples y texto UTF-8. Omite HTML, adjuntos, CCO, Reply-To y cabeceras de autenticación. Usa archivo@relnets.invalid cuando no puede representar el remitente como dirección simple. El texto puede contener información privada. El archivo no conserva firmas ni garantiza autenticidad. La codificación base64 puede superar el límite de reimportación. Para conservar el original o restaurar un buzón usar el procedimiento de respaldo.
+
+## Traslado local por IMAP y POP · PR #48
+
+El titular descarga relnets-transfer.py desde Mi cuenta → Transferir correo y lo ejecuta con Python 3.10 o posterior en una carpeta privada de su equipo. Usar `python3 -I relnets-transfer.py` o `py -I relnets-transfer.py`. IMAP usa TLS en 993 para Gmail e iCloud, abre INBOX en modo de lectura y solicita BODY.PEEK. POP usa TLS en 995 para Gmail, comprueba tamaño y no solicita eliminación. En Gmail comprobar primero que POP conserva el original. El proveedor puede cambiar el estado de un mensaje recuperado por POP. Solo se aceptan servidores predefinidos y la contraseña de aplicación se lee desde un terminal sin eco. No se solicitan contraseñas en el sitio. Revocar la contraseña de aplicación después del traslado.
+
+El programa copia hasta diez posiciones de la bandeja en una carpeta local nueva sin cifrar, con archivos exclusivos y modo 0600 en POSIX. El desplazamiento inicial permite continuar, pero los índices del servidor pueden cambiar. Se omiten elementos vacíos o mayores de 2 MiB. La numeración POP solo comprende mensajes disponibles para POP. Sin sincronización automática, OAuth, otras carpetas ni conservación de etiquetas. Si el proveedor no admite contraseñas de aplicación, usar la exportación EML oficial.
+
+Seleccionar las copias EML en Mail Connect y comprobar el buzón destino antes de importar. La subida secuencial se detiene ante el primer fallo y muestra el progreso. Revisar Archivados y seleccionar únicamente los pendientes. Los duplicados también cuentan contra el límite de intentos. Proteger la carpeta local como cualquier copia de correo privado.
+
+Referencias de [Gmail](https://support.google.com/mail/answer/7104828) y [iCloud](https://support.apple.com/en-us/102525).

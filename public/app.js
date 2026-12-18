@@ -1515,7 +1515,7 @@
     }
     if (localCount > 5) return setComposeError("Puedes incluir hasta 5 direcciones internas por mensaje.");
     if (!localCount && !state.session?.internalOnly && state.session?.smtp2go === true) {
-      if(!confirm("Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
+      if(!confirm("SMTP2GO procesará el mensaje y sus adjuntos para la entrega externa. Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
       formData.set("smtp2goConsent","yes");
     }
     const submissionId = state.composeRequestId || uniqueId();
@@ -1738,25 +1738,39 @@
   byId("mail-connect-import").addEventListener("submit",async event=>{
     event.preventDefault();
     if(connectBusy||!connectMailbox||activeMailbox()?.id!==connectMailbox.id)return;
-    const file=connectFile.files[0];
-    if(!file||!file.name.toLowerCase().endsWith(".eml")||file.size<1||file.size>2*1024*1024){connectStatus.textContent="Selecciona un archivo EML de hasta 2 MiB.";return;}
-    const current=connectMailbox;
-    connectBusy=true;connectSubmit.disabled=true;connectStatus.textContent="Importando copia…";
-    try{
-      const result=await apiFetch("/api/messages/import?mailboxId="+encodeURIComponent(connectMailbox.id),{method:"POST",headers:{"Content-Type":"message/rfc822"},body:file,signal:AbortSignal.timeout(30000)});
-      if(current!==connectMailbox||activeMailbox()?.id!==current.id)return;
-      connectStatus.textContent=result.duplicate?"Esta copia ya estaba importada.":"Copia importada en Archivados.";
-      connectFile.value="";
-      if(state.folder==="archive")loadMessages();
-      else refreshCounts();
-    }catch(error){
-      if(current!==connectMailbox)return;
-      connectStatus.textContent=error instanceof ApiError && [400,409,413,415,429,503].includes(error.status) && error.details?.error
-        ? error.details.error : friendlyError(error,"No se confirmó la importación. Puedes repetir el mismo archivo sin duplicarlo.");
+    const files=Array.from(connectFile.files);
+    if (!files.length || files.length>10 || files.some(f=>!f.name.toLowerCase().endsWith(".eml") || !f.size || f.size>2097152)) {
+      connectStatus.textContent="Selecciona entre 1 y 10 archivos EML de hasta 2 MiB cada uno.";
+      return;
     }
-    finally{
-      connectBusy=false;
-      connectSubmit.disabled=false;
+    const current=connectMailbox;
+    const valid=()=>current===connectMailbox && activeMailbox()?.id===current.id;
+    let added=0, duplicates=0;
+    const report=()=>`Importados · ${added}. Duplicados · ${duplicates}. Pendientes · ${files.length-added-duplicates}.`;
+    connectBusy=connectSubmit.disabled=connectFile.disabled=true;
+    try{
+      for (const file of files) {
+        if(!valid()) return;
+        connectStatus.textContent=`Importando ${added+duplicates+1} de ${files.length}…`;
+        const result=await apiFetch("/api/messages/import?mailboxId="+encodeURIComponent(current.id),{
+          method:"POST",headers:{"Content-Type":"message/rfc822"},body:file,signal:AbortSignal.timeout(30000)});
+        if(!valid()) return;
+        if(result.duplicate) duplicates++;
+        else added++;
+      }
+      connectStatus.textContent=files.length>1 ? report() : duplicates ? "Esta copia ya estaba importada." : "Copia importada en Archivados.";
+      connectFile.value="";
+    }catch(error){
+      if(!valid()) return;
+      const detail=error instanceof ApiError && [400,409,413,415,429,503].includes(error.status) && error.details?.error
+        ? error.details.error : friendlyError(error,"No se confirmó la importación. Puedes repetir el mismo archivo sin duplicarlo.");
+      connectStatus.textContent=(files.length>1 ? report()+" Selecciona solo los pendientes. " : "")+detail;
+    } finally {
+      connectBusy=connectSubmit.disabled=connectFile.disabled=false;
+      if (valid() && added) {
+        if(state.folder==="archive") loadMessages();
+        else refreshCounts();
+      }
       if(connectDialog.open)connectStatus.scrollIntoView({block:"nearest"});
     }
   });

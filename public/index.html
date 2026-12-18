@@ -20,7 +20,7 @@
     <script src="/assistant.js?v=20261218a" defer></script>
     <script src="/mail-export.js?v=20261218a" defer></script>
     <script src="/drafts.js?v=20261218b" defer></script>
-    <script src="/app.js?v=20261218b" defer></script>
+    <script src="/app.js?v=20261218c" defer></script>
     <script src="/hosting.js?v=20261216b" defer></script>
   </head>
   <body>
@@ -463,9 +463,19 @@
           <a id="mail-connect-help" target="_blank" rel="noopener noreferrer" hidden>Consultar ayuda oficial</a>
           <p class="field-help">Conserva una copia en el proveedor original. Nunca introduzcas aquí contraseñas de otras cuentas.</p>
           <h3>Importar mensajes anteriores</h3>
-          <p class="field-help">Importa un archivo EML en Archivados. Máximo 2 MiB por archivo y 10 intentos diarios por cuenta. La fecha y el remitente del archivo no están verificados.</p>
-          <form id="mail-connect-import"><label class="field">Archivo EML<input id="mail-connect-file" type="file" accept=".eml,message/rfc822" required></label>
-            <button id="mail-connect-submit" class="primary-button" type="submit">Importar copia</button>
+          <details id="transfer-guide">
+            <summary>Copiar desde IMAP o POP</summary>
+            <p class="field-help">Gmail admite IMAP y POP en esta herramienta. Para iCloud usa IMAP. Necesitas Python 3.10 o posterior en tu equipo y una contraseña de aplicación del proveedor.</p>
+            <a href="/relnets-transfer.py" download="relnets-transfer.py">Descargar importador local para Python</a>
+            <ol>
+              <li>Abre una terminal en la carpeta privada donde guardaste el archivo. Ejecuta <code>python3 -I relnets-transfer.py</code> o en Windows <code>py -I relnets-transfer.py</code>.</li>
+              <li>Elige el servicio y sigue las indicaciones. Usa IMAP para leer sin marcar como leído. Para POP comprueba primero que Gmail conserve los originales.</li>
+              <li>Selecciona aquí los EML de la carpeta nueva. Revisa el destino antes de importar. Las copias locales quedan sin cifrar. Protege la carpeta y revoca la contraseña de aplicación al terminar.</li>
+            </ol>
+          </details>
+          <p class="field-help">Importa hasta 10 archivos EML en Archivados. Máximo 2 MiB por archivo y 10 intentos diarios por cuenta. La fecha y el remitente del archivo no están verificados.</p>
+          <form id="mail-connect-import"><label class="field">Archivos EML<input multiple id="mail-connect-file" type="file" accept=".eml,message/rfc822" required></label>
+            <button id="mail-connect-submit" class="primary-button" type="submit">Importar</button>
           </form>
           <p id="mail-connect-status" role="status" aria-live="polite"></p>
         </div>

@@ -46,6 +46,8 @@ def script_digest(content_type, data):
 def settings_checks(config, remote):
     bindings = remote['bindings']
     expected = {('assets', config['assets']['binding']): {}}
+    if config.get("ai"):
+        expected["ai",config["ai"]["binding"]] = {}
     for item in config['d1_databases']:
         expected['d1', item['binding']] = {'database_id': item['database_id']}
     for item in config['r2_buckets']:
@@ -56,6 +58,8 @@ def settings_checks(config, remote):
     variables = {b['name']: b['text'] for b in bindings if b['type'] == 'plain_text'}
     secrets = {b['name'] for b in bindings if b['type'] == 'secret_text'}
     required = {'AUTH_ENCRYPTION_KEY'}
+    if config['vars'].get('SMTP2GO_ENABLED') == 'true':
+        required.add('SMTP2GO_API_KEY')
     if config['vars'].get('AUTH_TURNSTILE_ENABLED') == 'true' or config['vars'].get('NATIVE_SIGNUP_DOMAINS'):
         required.add('TURNSTILE_SECRET_KEY')
     if config['vars'].get('EMAIL_ROUTING_MODE') == 'explicit_rules':

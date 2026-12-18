@@ -1,4 +1,4 @@
-import { AI_DAY_LIMIT, AI_USER_LIMIT, summaryAvailable } from "./intelligence";
+import { AI_DAY_LIMIT, AI_USER_LIMIT, mailAI, summaryAvailable } from "./intelligence";
 import { probeImageProxy } from "./image-proxy";
 import { smtp2goBudget, smtp2goCycle } from "./smtp2go";
 import { readEngineProbe, runEngineProbe } from "./mail-engine";
@@ -227,7 +227,7 @@ async function hostingSummary(env: Env): Promise<Response> {
     (SELECT coalesce(sum(recipient_count),0) FROM smtp2go_attempts
       WHERE attempted_at >= unixepoch()-86400) AS smtpRecipients24h`).first();
   const services = {
-    aiEnabled:summaryAvailable(env), aiBinding:!!env.AI,
+    aiEnabled:summaryAvailable(env), aiBinding:!!mailAI(env),
     aiDayLimit:AI_DAY_LIMIT, aiUserLimit:AI_USER_LIMIT,
     smtpSelected:env.SMTP2GO_ENABLED==="true", smtpCredential:!!env.SMTP2GO_API_KEY,
     cloudflareBinding:!!env.SEND_EMAIL

@@ -46,6 +46,12 @@ export async function verifyMailConnect(browser, origin, credentials) {
         await page.click("#mail-connect-submit");
         await page.getByText(expected,{exact:true}).waitFor();
       }
+      await page.click("#transfer-guide summary");
+      assert.equal(await page.getAttribute("#transfer-guide a","download"),"relnets-transfer.py");
+      const batch = [eml, Buffer.from(eml.toString().replace(subject,"Second "+width))];
+      await page.setInputFiles("#mail-connect-file",batch.map((buffer,i)=>({name:i+".eml",mimeType:"message/rfc822",buffer})));
+      await page.click("#mail-connect-submit");
+      await page.getByText("Importados · 1. Duplicados · 1. Pendientes · 0.",{exact:true}).waitFor();
       await page.click("#mail-connect-archive");
       await page.click("#filter-open");
       await page.fill("#filter-to","separate@mailbox.test");

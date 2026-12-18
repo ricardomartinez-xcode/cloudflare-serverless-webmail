@@ -224,3 +224,7 @@ El CI del PR de integración ejecuta scripts/test-mail-connect.mjs con datos sin
 La primera ejecución sobre a148fc5 pasó en GitHub Actions 50238804171. El escenario sintético de borradores comprueba formato binario, guardado tras editar, recarga, frase incorrecta, recuperación, descarte y ausencia de marcadores privados en solicitudes observadas a 390 y 1280 px. La integración amplía cobertura de fechas, CCO, cabeceras MIME entre buzones, filtros y métricas administrativas. Consultar CI del commit final en el PR. No implica pruebas sobre buzones privados ni entrega externa.
 
 El diagnóstico de ciclo de SMTP2GO mediante Aeris devolvió 1 usado de 1000. El registro D1 de reservas SMTP2GO estaba vacío, con tres envíos aceptados históricos en mensajes. No se atribuye el uso del proveedor a este Worker. La versión previa tenía la credencial y SEND_EMAIL, SMTP2GO sin seleccionar y Workers AI sin binding. No se realizó inferencia ni se enviaron mensajes externos.
+
+## PR #48
+
+La prueba sintética por API de Workers AI detectó una respuesta con choices en GPT-OSS 20B. La segunda prueba, con esfuerzo de razonamiento bajo y máximo 1024 tokens, devolvió un resumen JSON válido y registró 133 tokens totales. No se procesó correo privado. Aeris consultó el ciclo y los dominios de SMTP2GO sin enviar correo. Los simuladores de IMAP y POP verifican selección de solo lectura, paginación, tamaños, recuperación y archivos sin sobrescritura. No se usaron credenciales de buzones externos. El CI de la revisión final y la evidencia del despliegue se consultan en el PR #48.

@@ -40,6 +40,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/mail-engine-venv"
           "$RUNNER_TEMP/mail-engine-venv/bin/pip" install --disable-pip-version-check -r mail-engine/requirements.txt
           (cd mail-engine && "$RUNNER_TEMP/mail-engine-venv/bin/python" -B -m unittest -v test_engine test_image_worker test_expand_allowlist)
+      - name: Test IMAP and POP transfer without network access
+        run: python3 -I -B scripts/test_transfer.py
       - name: Test release verifier with synthetic data
         run: python3 -B scripts/test_verify_release.py
       - name: Check committed secrets

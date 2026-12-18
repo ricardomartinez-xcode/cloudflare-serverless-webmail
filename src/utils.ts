@@ -106,6 +106,7 @@ export function messageDto(row: MessageRow | MessageListRow): Record<string, unk
     subject: row.subject,
     snippet: row.snippet,
     messageId: row.message_id,
+    imported: row.source_key?.startsWith("raw/import/") === true,
     receivedAt: row.received_at,
     attachmentCount: row.attachment_count,
     isRead: row.is_read === 1,

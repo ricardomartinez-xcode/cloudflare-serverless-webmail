@@ -212,3 +212,9 @@ Workers Builds completó el despliegue de f076584. scripts/verify_release.py con
 | Política | API y ocho campos de cuenta con mínimo 6 y máximo 256. La comprobación inicial también seleccionaba la confirmación de OpenPGP. Se corrigió el selector y se repitió la prueba. El secreto de cifrado sigue independiente. |
 
 Solo lectura pública. Sin altas reales, uso de códigos privados ni envíos. No se evaluaron Safari, dispositivos físicos o aceptación real del desafío de producción. El mínimo solicitado está por debajo de las recomendaciones de [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html). Se recomiendan frases únicas largas y MFA.
+
+## 18 de diciembre · Preparación de Mail Connect
+
+Se restauraron y verificaron los cortes privados 0010 y 0011 con verify_mail_backup.py. Son históricos. El inventario posterior a 0013 contenía 469 mensajes y 1050 objetos R2 (31 184 058 bytes), sin referencias ausentes en la comparación de claves. No se comprobó el contenido de todos los objetos actuales. Staging remoto recibió 0014 con D1 y R2 sintéticos separados. check:ui y git diff --check correctos.
+
+El CI del PR de integración ejecuta scripts/test-mail-connect.mjs con datos sintéticos a 390 y 1280 px y test/authorization.integration.test.ts con D1/R2 emulados. Consultar el resultado del commit exacto antes de promover. Ninguna prueba requiere envíos reales ni importar correo privado.

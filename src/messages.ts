@@ -121,7 +121,7 @@ export async function listMessages(
 
   const result = await env.WEBMAIL_DB.prepare(
     `SELECT id, mailbox_id, mailbox, direction, sender, reply_to, to_json, cc_json, bcc_json,
-            subject, snippet, message_id, client_request_id, received_at,
+            subject, snippet, source_key, message_id, client_request_id, received_at,
             raw_size, recipient_count, attachment_count, is_read, is_deleted, is_spam, is_archived, is_starred,
             deleted_at, delivery_status, delivery_error, body_truncated
      FROM messages
@@ -182,6 +182,7 @@ export async function getMessage(
   );
 
   const bodyObject = await env.MAIL_STORE.get(row.body_key);
+  let bodyUnavailable = true;
   let body: StoredBody = {
     text: "El cuerpo de este mensaje no está disponible.",
     hasHtml: false,
@@ -190,6 +191,7 @@ export async function getMessage(
   if (bodyObject) {
     try {
       body = JSON.parse(await bodyObject.text()) as StoredBody;
+      bodyUnavailable = false;
     } catch {
       console.error("message_body_invalid");
     }
@@ -202,6 +204,8 @@ export async function getMessage(
 
   return json({
     ...messageDto(row),
+    bodyUnavailable,
+    importedDate:row.source_key?.startsWith("raw/import/")&&typeof body.importedDate==="string"?body.importedDate:null,
     text: typeof body.text === "string" ? body.text : "",
     html: typeof body.html === "string" ? body.html : "",
     hasHtml: body.hasHtml === true,

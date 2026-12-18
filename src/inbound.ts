@@ -102,7 +102,7 @@ export async function storeInboundMessage(
        COALESCE(SUM(CASE WHEN received_at >= ? THEN 1 ELSE 0 END), 0) AS domain_hour,
        COALESCE(SUM(CASE WHEN mailbox = ? AND received_at >= ? THEN raw_size ELSE 0 END), 0) AS mailbox_day_bytes
      FROM messages
-     WHERE direction = 'inbound' AND received_at >= ?`
+     WHERE direction = 'inbound' AND received_at >= ? AND (source_key IS NULL OR source_key NOT LIKE 'raw/import/%')`
   ).bind(
     mailbox,
     hourStart,

@@ -8,7 +8,7 @@
     <meta name="description" content="Webmail privado y administración de buzones de RelNets.">
     <title>RelNets Mail</title>
     <link rel="stylesheet" href="/styles.css?v=20261214d">
-    <link rel="stylesheet" href="/hosting.css?v=20261216c">
+    <link rel="stylesheet" href="/hosting.css?v=20261218a">
     <link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48">
     <link rel="icon" href="/brand/mail.svg" type="image/svg+xml" sizes="any">
     <link rel="apple-touch-icon" href="/brand/mail-touch.png">
@@ -17,8 +17,9 @@
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261214d" defer></script>
-    <script src="/assistant.js?v=20261214d" defer></script>
-    <script src="/app.js?v=20261216c" defer></script>
+    <script src="/assistant.js?v=20261218a" defer></script>
+    <script src="/mail-export.js?v=20261218a" defer></script>
+    <script src="/app.js?v=20261218a" defer></script>
     <script src="/hosting.js?v=20261216b" defer></script>
   </head>
   <body>
@@ -206,6 +207,7 @@
         </div>
         <button class="secondary-button admin-entry" id="admin-button" type="button" hidden>Administración</button>
         <details class="nav-group account-group"><summary>Mi cuenta</summary><div class="account-actions">
+          <button class="text-button" id="mail-connect-button" type="button" aria-haspopup="dialog">Transferir correo</button>
           <button class="text-button" id="privacy-button" type="button" aria-haspopup="dialog">Seguridad y privacidad</button>
           <button class="text-button" id="change-password-button" type="button">Cambiar contraseña</button>
           <button class="text-button" id="logout-all-button" type="button">Cerrar todas</button>
@@ -405,6 +407,31 @@
           <button id="protect-ok" type="submit" class="primary-button"></button>
         </footer>
       </form>
+    </dialog>
+
+    <dialog class="composer compact-dialog" id="mail-connect-dialog" aria-labelledby="mail-connect-title">
+      <div class="composer-form">
+        <header class="composer-header"><div><p class="eyebrow">RelNets Mail Connect</p><h2 id="mail-connect-title">Transferir correo</h2></div>
+          <button type="button" class="icon-button" id="mail-connect-close" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button></header>
+        <div class="composer-fields">
+          <p class="field-help">Destino: <strong id="mail-connect-destination"></strong></p>
+          <button class="secondary-button" id="mail-connect-copy" type="button">Copiar dirección del buzón</button>
+          <h3>Recibir mensajes nuevos</h3>
+          <label class="field">Proveedor
+            <select id="mail-connect-provider"><option value="gmail">Gmail</option><option value="outlook">Outlook / Hotmail</option><option value="icloud">iCloud Mail</option><option value="other">Otro proveedor</option></select>
+          </label>
+          <p id="mail-connect-instructions" class="field-help"></p>
+          <a id="mail-connect-help" target="_blank" rel="noopener noreferrer" hidden>Consultar ayuda oficial</a>
+          <p class="field-help">Conserva una copia en el proveedor original. Nunca introduzcas aquí contraseñas de otras cuentas.</p>
+          <h3>Importar mensajes anteriores</h3>
+          <p class="field-help">Importa un archivo EML en Archivados. Máximo 2 MiB por archivo y 10 intentos diarios por cuenta. La fecha y el remitente del archivo no están verificados.</p>
+          <form id="mail-connect-import"><label class="field">Archivo EML<input id="mail-connect-file" type="file" accept=".eml,message/rfc822" required></label>
+            <button id="mail-connect-submit" class="primary-button" type="submit">Importar copia</button>
+          </form>
+          <p id="mail-connect-status" role="status" aria-live="polite"></p>
+        </div>
+        <footer class="composer-footer"><button type="button" class="secondary-button" id="mail-connect-archive">Ver Archivados</button></footer>
+      </div>
     </dialog>
 
     <dialog id="privacy-dialog" aria-labelledby="privacy-title">

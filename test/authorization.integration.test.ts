@@ -1,3 +1,4 @@
+import {importEml} from "../src/mail-import";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { sendMessage } from "../src/outbound";
 import { env } from "cloudflare:workers";
@@ -482,6 +483,58 @@ describe("private mail summaries", () => {
     } finally {
       await env.MAIL_STORE.delete(id);
       await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(id).run();
+    }
+  });
+});
+
+describe("Mail Connect archive import",()=>{
+  const eml="From: Original <sender@example.test>\r\nTo: old@example.test\r\nDate: Tue, 1 Dec 2020 10:00:00 +0000\r\nSubject: Import fixture\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSynthetic historical message";
+  function req(body=eml){return new Request("https://mail.test/api/messages/import?mailboxId="+firstMailbox,{method:"POST",headers:{"content-type":"message/rfc822"},body});}
+  it("requires owner, archives a copy, preserves declared date and deduplicates bytes",async()=>{
+    const user=await insertUser("import-owner");
+    await membership(user,firstMailbox,"owner");
+    const stranger=await insertUser("unrelated-owner");
+    await expect(importEml(req(),env,principal(stranger))).rejects.toMatchObject({status:403});
+    const other=await insertUser("import-reader");
+    await membership(other,firstMailbox,"readonly");
+    await expect(importEml(req(),env,principal(other))).rejects.toMatchObject({status:403});
+    await env.WEBMAIL_DB.prepare("DELETE FROM mail_import_budget").run();
+    try{
+      expect((await importEml(req("not an email"),env,principal(user))).status).toBe(400);
+      const paused:Env={...env,MAIL_IMPORT_PAUSED:"true"};
+      expect((await importEml(req(),paused,principal(user))).status).toBe(503);
+      const invalid=req();
+      invalid.headers.set("content-type","application/json");
+      expect((await importEml(invalid,env,principal(user))).status).toBe(415);
+      const responses=await Promise.all([importEml(req(),env,principal(user)),importEml(req(),env,principal(user))]);
+      expect(responses.map(r=>r.status).sort()).toEqual([200,201]);
+      const response=responses.find(r=>r.status===201)!;
+      expect(response.status).toBe(201);
+      const result=await response.json() as {id:string};
+      const stored=await env.WEBMAIL_DB.prepare("SELECT * FROM messages WHERE id=?").bind(result.id).first<{is_read:number;is_archived:number;envelope_sender:string;source_key:string;body_key:string}>();
+      expect(stored).toMatchObject({is_read:1,is_archived:1,envelope_sender:"imported@invalid"});
+      const {summarize}=await import("../src/intelligence");
+      const settings:Env={...env,MAIL_SUMMARY_ENABLED:"true",AI:{async run(){throw new Error("unexpected inference");}}};
+      await expect(summarize(new Request("https://mail.test/",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({consent:true,task:"reply"})}),settings,principal(user),result.id)).rejects.toMatchObject({status:403});
+      expect(stored?.source_key).toMatch(/^raw\/import\//);
+      const detail=await getMessage(result.id,env,principal(user));
+      expect(await detail.json()).toMatchObject({imported:true,importedDate:"2020-12-01T10:00:00.000Z",sender:"sender@example.test",to:["old@example.test"],text:"Synthetic historical message\n"});
+      const archive=await listMessages(new Request("https://mail.test/api/messages?folder=archive&mailboxId="+firstMailbox),env,principal(user));
+      const listing=await archive.json() as {messages:{id:string;imported:boolean}[]};
+      expect(listing.messages.find(m=>m.id===result.id)).toMatchObject({imported:true});
+      const duplicate=await importEml(req(),env,principal(user));
+      expect(await duplicate.json()).toMatchObject({duplicate:true,id:result.id});
+      await env.WEBMAIL_DB.prepare("UPDATE mail_import_budget SET attempts=10 WHERE bucket=?").bind("user:"+user).run();
+      expect((await importEml(req(),env,principal(user))).status).toBe(429);
+    }finally{
+      const rows=await env.WEBMAIL_DB.prepare("SELECT id,source_key,body_key FROM messages WHERE source_key LIKE 'raw/import/%'").all<{id:string;source_key:string;body_key:string}>();
+      for(const row of rows.results){
+        await env.MAIL_STORE.delete(row.source_key);
+        await env.MAIL_STORE.delete(row.body_key);
+        await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE id=?").bind(row.id).run();
+      }
+      await env.WEBMAIL_DB.prepare("DELETE FROM mail_import_budget").run();
     }
   });
 });

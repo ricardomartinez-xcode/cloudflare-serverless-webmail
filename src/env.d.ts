@@ -3,6 +3,7 @@ export {};
 declare global {
   interface Env {
     STAGE_PASSKEY_ORIGIN?: string;
+    MAIL_IMPORT_PAUSED?: string;
     MAIL_SUMMARY_ENABLED?: string;
     AI?: {run(model:string, input:unknown):Promise<{response:unknown}>};
     MAIL_ENGINE_SCAN_ENABLED?: string;

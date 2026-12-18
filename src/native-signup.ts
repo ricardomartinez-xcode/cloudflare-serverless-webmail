@@ -1,3 +1,5 @@
+import { securityIdentifier, validateUserEmail } from "./auth";
+import { reserveSmtp2go, sendSmtp2go, smtp2goEnabled } from "./smtp2go";
 import { passwordIterations, readJsonObject, requestIpHash, verifyTurnstile } from "./auth";
 import { mailDomains } from "./domains";
 import { generateRecoveryCodes, hashPassword, hashRecoveryCode, sha256, validateNewPassword } from "./security";
@@ -8,8 +10,10 @@ export function nativeDomains(env: Env): string[] {
   const domains = (env as Env & {NATIVE_SIGNUP_DOMAINS?:string}).NATIVE_SIGNUP_DOMAINS;
   if (!domains || env.EMAIL_ROUTING_MODE !== "catch_all" ||
       !env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY?.trim()) return [];
+  try { if (!smtp2goEnabled(env, verificationSender)) return []; }
+  catch { return []; }
   const allowed = mailDomains(env);
-  return [...new Set(domains.split(",").map(x=>x.trim()).filter(x=>allowed.includes(x)))];
+  return [...new Set(domains.split(",").map(x=>x.trim()).filter(x=>x==="relnets.com" && allowed.includes(x)))];
 }
 
 const reserved = [...RESERVED, "staff","team","equipo","payments","pagos","facturacion","seguridad",
@@ -28,6 +32,46 @@ function personalName(value: unknown) {
   return part;
 }
 
+const verificationSender = "no-reply@relnets.com";
+
+async function verifyContact(env: Env, address: string, ip: string, body: Record<string, unknown>) {
+  const contact = validateUserEmail(body.recoveryEmail);
+  if (mailDomains(env).includes(contact.split("@").at(-1)!)) {
+    throw new HttpError(400,"Usa un correo de recuperación externo.","external_address_required");
+  }
+  const key = await securityIdentifier(env,"account","signup-contact:"+contact);
+  const ticket = async (code: string) => "native:verify:" +
+    await securityIdentifier(env,"account",JSON.stringify([address,key,code]));
+  const db = env.WEBMAIL_DB;
+  if (body.verificationCode === undefined) {
+    await consume(env,"native:mail:"+key,3,3600);
+    await consume(env,"native:mail-ip:"+ip,5,3600);
+    await consume(env,"native:mail-day",25,86400);
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(5)),
+      n => n.toString(16).padStart(2,"0")).join("").toUpperCase();
+    try {
+      await reserveSmtp2go(env,crypto.randomUUID(),1).run();
+      await sendSmtp2go(env,{
+        from:verificationSender, to:[contact], cc:[], bcc:[], attachments:[],
+        subject:"Verifica tu correo para crear tu cuenta RelNets",
+        text:`Tu código para registrar ${address} es ${code}. Caduca en 10 minutos. No lo compartas. Si no solicitaste esta cuenta, ignora el mensaje.`
+      });
+      await consume(env,await ticket(code),1,600);
+    } catch {
+      throw new HttpError(503,"No se pudo enviar el código. Inténtalo más tarde.","verification_unavailable");
+    }
+    return null;
+  }
+  const code = String(body.verificationCode).trim().toUpperCase();
+  await consume(env,"native:verify-attempt:"+key,6,600);
+  if (!/^[A-F0-9]{10}$/.test(code) || !(await db.prepare(
+    "DELETE FROM signup_rate_buckets WHERE bucket=? AND expires_at>? RETURNING bucket"
+  ).bind(await ticket(code),new Date().toISOString()).first())) {
+    throw new HttpError(400,"Código incorrecto o vencido.","invalid_verification");
+  }
+  return key;
+}
+
 export async function nativeSignup(request:Request,env:Env):Promise<Response> {
   if (request.method!=="POST") return json({error:"Método no permitido."},405);
   if (!checkSameOrigin(request) || new URL(request.url).origin!=="https://mail.relnets.com") {
@@ -38,13 +82,13 @@ export async function nativeSignup(request:Request,env:Env):Promise<Response> {
   if (typeof domain!=="string" || !nativeDomains(env).includes(domain)) {
     throw new HttpError(403,"Registro no disponible.","signup_disabled");
   }
-  if (Object.keys(body).some(k=>!["localPart","domain","password","turnstileToken"].includes(k))) {
+  if (Object.keys(body).some(k=>!["localPart","domain","password","turnstileToken","recoveryEmail","verificationCode"].includes(k))) {
     throw new HttpError(400,"Datos no válidos.","invalid_request");
   }
   const local=personalName(body.localPart);
   const address=local+"@"+domain;
   const password=body.password;
-  try {validateNewPassword(password);}
+  try {if (body.verificationCode !== undefined) validateNewPassword(password);}
   catch (error) {throw new HttpError(400,error instanceof Error ? error.message : "Contraseña no válida.","invalid_password");}
   const challenge=body.turnstileToken;
   const ip=await requestIpHash(request,env);
@@ -58,6 +102,9 @@ export async function nativeSignup(request:Request,env:Env):Promise<Response> {
   }
   // Siteverify replay detection is eventually consistent. Reserve the digest locally too.
   await consume(env,"native:challenge:"+await sha256(challenge),1,600);
+  const contactKey=await verifyContact(env,address,ip,body);
+  if (!contactKey) return json({verificationRequired:true},202);
+  validateNewPassword(password);
   const db=env.WEBMAIL_DB;
   const id=crypto.randomUUID(), mailbox=crypto.randomUUID(), now=new Date().toISOString();
   const record=await hashPassword(password,passwordIterations(env));
@@ -93,9 +140,9 @@ export async function nativeSignup(request:Request,env:Env):Promise<Response> {
         VALUES(?,?,'owner',?,?)`).bind(mailbox,id,now,now),
       db.prepare(`INSERT INTO mailbox_provisioning(id,mailbox_id,provider,mode,status,attempt_count,created_at,updated_at)
         VALUES(?,?,'cloudflare_email_routing','catch_all','active',0,?,?)`).bind(crypto.randomUUID(),mailbox,now,now),
-      // Distinct namespace for accounts without an external contact. Never a verified email.
+      // Keep the native quota namespace. Never store the verification code or recovery address in plaintext.
       db.prepare(`INSERT INTO tenant_signups(user_id,mailbox_id,tenant_domain,verified_contact_hash,created_at)
-        VALUES(?,?,?,?,?)`).bind(id,mailbox,domain,"native:"+id,now),
+        VALUES(?,?,?,?,?)`).bind(id,mailbox,domain,"native:"+contactKey,now),
       ...recovery,
       db.prepare(`INSERT INTO audit_logs(id,actor_user_id,action,resource_type,resource_id,metadata_json,ip_hash,created_at)
         VALUES(?,?,'auth.individual_signup','user',?,'{}',?,?)`).bind(crypto.randomUUID(),id,id,ip,now)

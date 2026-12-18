@@ -9,6 +9,7 @@ import { HttpError, json } from "./utils";
  * Local D1 roles and mailbox memberships remain the sole authority.
  * This is opt-in until the isolated Keycloak realm and client are provisioned.
  */
+const RELNETS_ISSUER = "https://sso.relnets.com/realms/RelNets";
 const OIDC_STATE_COOKIE = "__Host-relnets_oidc_state";
 const CALLBACK_URL = "https://mail.relnets.com/api/auth/oidc/callback";
 const STATE_TTL_SECONDS = 300;
@@ -57,8 +58,11 @@ function config(env: Env): { issuer: string; clientId: string; secret: string } 
   if (!issuer || !clientId || !secret) return null;
   const url = new URL(issuer);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
-    url.origin !== "https://sso.relnets.com" || url.pathname !== "/realms/relnets-mail") {
+    url.origin !== "https://sso.relnets.com" || (issuer !== RELNETS_ISSUER && issuer !== "https://sso.relnets.com/realms/relnets-mail")) {
     throw new HttpError(503, "OIDC issuer misconfigured", "oidc_issuer_invalid");
+  }
+  if (issuer === RELNETS_ISSUER && clientId !== "relnets-mail") {
+    throw new HttpError(503, "Invalid RelNets client", "oidc_client_invalid");
   }
   return { issuer, clientId, secret };
 }
@@ -208,6 +212,20 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
   const token = await exchange.json<{ id_token?: string; token_type?: string }>();
   if (!token.id_token) throw new HttpError(401, "SSO ID token missing", "oidc_token_missing");
   const claims = await verifyIdToken(token.id_token, c, saved.nonce);
+  let verifiedOwner: string | undefined;
+  if (c.issuer === RELNETS_ISSUER) {
+    if (saved.signup_address || !/^[^@\s]+@(?:relnets\.com|relead\.com\.mx)$/i.test(claims.email!)) {
+      throw new HttpError(403,"RelNets address required","oidc_mailbox_required");
+    }
+    // The external recovery address and aliases cannot serve as a mailbox identity.
+    const owner=await env.WEBMAIL_DB.prepare(`SELECT u.id FROM users u
+      JOIN mailbox_members mm ON mm.user_id=u.id AND mm.role='owner'
+      JOIN mailboxes m ON m.id=mm.mailbox_id AND m.status='active'
+      WHERE u.email=? COLLATE NOCASE AND m.address=u.email COLLATE NOCASE
+        AND u.status='active' AND u.global_role='user'`).bind(claims.email!).first<{id:string}>();
+    if (!owner) throw new HttpError(403,"Active mailbox required","oidc_mailbox_required");
+    verifiedOwner=owner.id;
+  }
   if (saved.nonce.startsWith("link.")) {
     await linkIdentity(request,env,c.issuer,claims.sub!,claims.email!,saved.nonce,state,claims.auth_time);
     return new Response(null,{status:303,headers:{
@@ -225,6 +243,7 @@ async function callback(request: Request, env: Env, c: NonNullable<ReturnType<ty
     headers.append("Set-Cookie", clearCookie());
     return new Response(null, { status: 303, headers });
   }
+  if (verifiedOwner && verifiedOwner !== userId) throw new HttpError(403,"Mailbox mismatch","oidc_mailbox_mismatch");
   const session = await establishOidcSession(request, env, userId, c.issuer, claims.sub!);
   const headers = new Headers({ "Location": "/", "Cache-Control": "no-store" });
   headers.append("Set-Cookie", session.cookie);
@@ -239,7 +258,7 @@ export async function handleOidcRequest(request: Request, env: Env): Promise<Res
   if (url.origin !== "https://mail.relnets.com") return new Response("Origin not allowed", { status: 403 });
   if (request.method !== (signup ? "POST" : "GET")) return new Response("Method not allowed", { status: 405 });
   const c = config(env);
-  if (!c) return new Response("SSO is not yet configured", { status: 503 });
+  if (!c || (signup && c.issuer === RELNETS_ISSUER)) return new Response("SSO operation unavailable", { status: 503 });
   try {
     return signup ? await begin(request, env, c, await readSignup(request, env)) : url.pathname.endsWith("/start") ? await begin(request, env, c) : await callback(request, env, c);
   } catch {

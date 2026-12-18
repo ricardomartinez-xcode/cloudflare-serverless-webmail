@@ -11,28 +11,25 @@ function enabled(): Env {
 describe("tenant signup",()=>{
   it("fails closed without enabled domains and rejects reserved names",()=>{
     expect(signupDomains(env)).toEqual([]);
-    expect(signupDomains(enabled())).toEqual(["relnets.com","relead.com.mx"]);
+    expect(signupDomains(enabled())).toEqual(["relnets.com"]);
     expect(()=>signupAddress(enabled(),"admin","relnets.com")).toThrow();
     expect(()=>signupAddress(enabled(),"person","example.com")).toThrow();
     expect(()=>signupAddress(enabled(),"person","RELEAD.COM.MX")).toThrow();
   });
-  it("creates separate full-address identities and owner memberships for the same local part in different domains",async()=>{
+  it("reserves Relead for administrative provisioning even with an old allowlist",async()=>{
     const e=enabled(), local="tenant-"+crypto.randomUUID().slice(0,8);
     const a=local+"@relnets.com", b=local+"@relead.com.mx";
     const uid1=await provisionSignup(e,issuer,crypto.randomUUID(),local+"-a@example.com",a);
-    const uid2=await provisionSignup(e,issuer,crypto.randomUUID(),local+"-b@example.com",b);
-    expect(uid1).not.toEqual(uid2);
-    const rows=await e.WEBMAIL_DB.prepare("SELECT u.login,u.global_role,mm.role,m.address,t.tenant_domain FROM users u JOIN mailbox_members mm ON mm.user_id=u.id JOIN mailboxes m ON m.id=mm.mailbox_id JOIN tenant_signups t ON t.user_id=u.id WHERE u.id IN (?,?) ORDER BY m.address").bind(uid1,uid2).all();
-    expect(rows.results).toEqual([
-      {login:b,global_role:"user",role:"owner",address:b,tenant_domain:"relead.com.mx"},
-      {login:a,global_role:"user",role:"owner",address:a,tenant_domain:"relnets.com"}
-    ]);
+    await expect(provisionSignup(e,issuer,crypto.randomUUID(),local+"-b@example.com",b)).rejects.toThrow();
+    const row=await e.WEBMAIL_DB.prepare("SELECT u.login,u.global_role,mm.role,m.address,t.tenant_domain FROM users u JOIN mailbox_members mm ON mm.user_id=u.id JOIN mailboxes m ON m.id=mm.mailbox_id JOIN tenant_signups t ON t.user_id=u.id WHERE u.id=?").bind(uid1).first();
+    expect(row).toEqual({login:a,global_role:"user",role:"owner",address:a,tenant_domain:"relnets.com"});
+    expect(await e.WEBMAIL_DB.prepare("SELECT id FROM users WHERE login=?").bind(b).first()).toBeNull();
   });
   it("rejects takeover, duplicate verified contact, existing aliases and managed verification emails atomically",async()=>{
     const e=enabled(), local="safe-"+crypto.randomUUID().slice(0,8), a=local+"@relnets.com", c=local+"@example.com", subject=crypto.randomUUID();
     const id=await provisionSignup(e,issuer,subject,c,a);
     await expect(provisionSignup(e,issuer,crypto.randomUUID(),"other-"+c,a)).rejects.toThrow();
-    await expect(provisionSignup(e,issuer,crypto.randomUUID(),c,local+"@relead.com.mx")).rejects.toThrow();
+    await expect(provisionSignup(e,issuer,crypto.randomUUID(),c,"dup-"+a)).rejects.toThrow();
     await expect(provisionSignup(e,issuer,crypto.randomUUID(),a,"other-"+a)).rejects.toThrow();
     const mailbox=await e.WEBMAIL_DB.prepare("SELECT mailbox_id FROM tenant_signups WHERE user_id=?").bind(id).first<{mailbox_id:string}>();
     const alias="alias-"+a;

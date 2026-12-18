@@ -4,9 +4,10 @@ import { HttpError, checkSameOrigin } from "./utils";
 
 export const RESERVED = new Set(["admin","administrator","root","postmaster","abuse","security","support","help","hostmaster","webmaster","mailer-daemon","mail","noreply","no-reply","billing","finance","legal","info","contact","contacto","soporte","ventas","sales","sso","auth","relnets","relead"]);
 export function signupDomains(env: Env): string[] {
+  if (env.OIDC_ISSUER?.replace(/\/$/,"") === "https://sso.relnets.com/realms/RelNets") return [];
   if (String(env.MAIL_SIGNUP_ENABLED) !== "true" || String(env.EMAIL_ROUTING_MODE) !== "catch_all") return [];
   const allowed = String(env.MAIL_DOMAINS || env.MAIL_DOMAIN).toLowerCase().split(",").map(x=>x.trim());
-  return [...new Set(String(env.MAIL_SIGNUP_DOMAINS || "").toLowerCase().split(",").map(x=>x.trim()).filter(x=>allowed.includes(x) && ["relnets.com","relead.com.mx"].includes(x)))];
+  return [...new Set(String(env.MAIL_SIGNUP_DOMAINS || "").toLowerCase().split(",").map(x=>x.trim()).filter(x=>allowed.includes(x) && x==="relnets.com"))];
 }
 export function signupAddress(env: Env, local: unknown, domain: unknown): string {
   const part = validateLocalPart(local);

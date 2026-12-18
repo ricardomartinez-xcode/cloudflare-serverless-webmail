@@ -7,7 +7,7 @@ import { resolveActiveRecipient } from "../src/authorization";
 
 const origin="https://mail.relnets.com";
 const domains=["relnets.com","relead.com.mx"];
-const enabled={...env,NATIVE_SIGNUP_DOMAINS:domains.join(","),TURNSTILE_SITE_KEY:"test-public",TURNSTILE_SECRET_KEY:"synthetic-test-key"} as unknown as Env;
+const enabled={...env,SMTP2GO_ENABLED:"true",SMTP2GO_API_KEY:"synthetic",SMTP2GO_SENDER_DOMAINS:"relnets.com",NATIVE_SIGNUP_DOMAINS:domains.join(","),TURNSTILE_SITE_KEY:"test-public",TURNSTILE_SECRET_KEY:"synthetic-test-key"} as unknown as Env;
 const password="synthetic test phrase 123";
 async function call(path:string,init:RequestInit={},settings=enabled) {
   const ctx=createExecutionContext();
@@ -18,8 +18,16 @@ async function call(path:string,init:RequestInit={},settings=enabled) {
 function post(path:string,data:object,settings=enabled,source=origin) {
   return call(path,{method:"POST",headers:{origin:source,"content-type":"application/json","cf-connecting-ip":"192.0.2.101"},body:JSON.stringify(data)},settings);
 }
-function signup(localPart:string,domain=domains[0],extra:object={}) {
-  return post("/api/auth/signup",{localPart,domain,password,turnstileToken:crypto.randomUUID(),...extra});
+import { securityIdentifier } from "../src/auth";
+
+async function signup(localPart:string,domain=domains[0],extra:object={}) {
+  const recoveryEmail=crypto.randomUUID()+"@example.test";
+  const verificationCode="012345ABCD";
+  const key=await securityIdentifier(enabled,"account","signup-contact:"+recoveryEmail);
+  const ticket="native:verify:"+await securityIdentifier(enabled,"account",JSON.stringify([localPart.toLowerCase()+"@"+domain,key,verificationCode]));
+  await env.WEBMAIL_DB.prepare("INSERT INTO signup_rate_buckets VALUES(?,1,?)")
+    .bind(ticket,new Date(Date.now()+600000).toISOString()).run();
+  return post("/api/auth/signup",{localPart,domain,password,turnstileToken:crypto.randomUUID(),recoveryEmail,verificationCode,...extra});
 }
 function challenge(override:object={}) {
   return vi.spyOn(globalThis,"fetch").mockImplementation(async url=>{
@@ -47,7 +55,7 @@ it("requires exact origin, allowed domain, fixed user role and a signup challeng
   expect(await env.WEBMAIL_DB.prepare("SELECT count(*) n FROM users WHERE login='maria@relnets.com'").first("n")).toBe(0);
 });
 
-it("creates two private inboxes, limits daily signups, delivers internally and recovers without external email",async()=>{
+it("creates verified private inboxes, reserves Relead, delivers internally and retains recovery codes",async()=>{
   challenge();
   const token=crypto.randomUUID();
   const a=await signup("Luna",domains[0],{turnstileToken:token});
@@ -56,13 +64,14 @@ it("creates two private inboxes, limits daily signups, delivers internally and r
   const {codes,address}=await a.json<{codes:string[],address:string}>();
   expect(address).toBe("luna@relnets.com");
   expect(new Set(codes).size).toBe(5);
-  expect((await signup("other",domains[1],{turnstileToken:token})).status).toBe(429);
+  expect((await signup("other",domains[0],{turnstileToken:token})).status).toBe(429);
   expect((await signup("luna")).status).toBe(409);
-  expect((await signup("luna",domains[1],{password:password+"B"})).status).toBe(201);
+  expect((await signup("luna",domains[1],{password:password+"B"})).status).toBe(403);
+  expect((await signup("second",domains[0],{password:password+"B"})).status).toBe(201);
   expect((await signup("third")).status).toBe(429);
   expect(await resolveActiveRecipient(enabled,"third@relnets.com")).toBeNull();
   const owner=await resolveActiveRecipient(enabled,address);
-  const peer=await resolveActiveRecipient(enabled,"luna@relead.com.mx");
+  const peer=await resolveActiveRecipient(enabled,"second@relnets.com");
   expect(owner!.id).not.toBe(peer!.id);
   expect((await post("/api/auth/login",{identifier:"luna",domain:domains[1],password})).status).toBe(401);
   const auth=await post("/api/auth/login",{identifier:"luna",domain:domains[0],password});
@@ -124,4 +133,28 @@ it("rolls back concurrent deliveries above 20 MiB and accepts the exact boundary
   await expect(deliver(1)).rejects.toThrow(/messages.raw_size/);
   expect(await db.prepare("SELECT count(*) n, SUM(raw_size) bytes FROM messages WHERE mailbox_id=?")
     .bind(mailbox.id).first()).toEqual({n:2,bytes:INDIVIDUAL_LIMIT});
+});
+
+it("binds a single-use external verification code to the requested RelNets address",async()=>{
+  let code="";
+  vi.spyOn(globalThis,"fetch").mockImplementation(async (url,init)=>{
+    if (String(url)==="https://challenges.cloudflare.com/turnstile/v0/siteverify")
+      return Response.json({success:true,action:"signup",hostname:"mail.relnets.com"});
+    expect(String(url)).toBe("https://api.smtp2go.com/v3/email/send");
+    const sent=JSON.parse(String(init?.body));
+    expect(sent.to).toEqual(["contact@example.test"]);
+    code=sent.text_body.match(/es ([A-F0-9]{10})\./)?.[1];
+    return Response.json({data:{failed:0,succeeded:1,email_id:"mock"}});
+  });
+  const attempt=(extra:object)=>post("/api/auth/signup",{
+    localPart:"november",domain:domains[0],turnstileToken:crypto.randomUUID(),
+    recoveryEmail:"contact@example.test",...extra
+  });
+  expect((await attempt({recoveryEmail:"other@relead.com.mx"})).status).toBe(400);
+  expect((await attempt({})).status).toBe(202);
+  expect(code).toHaveLength(10);
+  expect(await resolveActiveRecipient(enabled,"november@relnets.com")).toBeNull();
+  expect((await attempt({verificationCode:code,password,localPart:"other"})).status).toBe(400);
+  expect((await attempt({verificationCode:code,password})).status).toBe(201);
+  expect((await attempt({verificationCode:code,password})).status).toBe(400);
 });

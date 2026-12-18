@@ -6,7 +6,7 @@
 <title>Crear cuenta · RelNets Mail</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/hosting.css">
-<script src="/signup.js?v=20261216b" defer></script>
+<script src="/signup.js?v=20261218a" defer></script>
 <link rel="stylesheet" href="/signup.css?v=20261216b">
 <meta name="theme-color" content="#eff7ff">
 <link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48">
@@ -28,7 +28,7 @@
         <aside class="mail-art" aria-label="RelNets Mail">
           <img src="/brand/mail-flight.svg" alt="" width="680" height="500">
           <h2>Tu correo, a tu manera.</h2>
-          <p>Elige tu dirección en <strong>@relnets.com</strong> o <strong>@relead.com.mx</strong>.</p>
+          <p>Crea tu cuenta <strong>@relnets.com</strong>. Las direcciones de Relead se asignan por administración.</p>
         </aside>
         <section class="auth-card" aria-labelledby="signup-title">
 <header class="auth-brand"><h1 id="signup-title">Crea tu correo</h1></header>
@@ -41,6 +41,15 @@
     <label class="auth-field"><span>Dominio</span><select id="domain" required></select></label>
   </div>
   <small id="name-help">De 4 a 32 caracteres. Empieza con una letra y usa letras sin acentos, números, punto, guion o guion bajo.</small>
+  <label class="auth-field"><span>Correo de recuperación externo</span>
+    <input id="contact" type="email" required autocomplete="email" maxlength="254" placeholder="nombre@ejemplo.com">
+  </label>
+  <div id="verification" hidden>
+    <label class="auth-field"><span>Código de verificación</span>
+      <input id="verification-code" autocomplete="one-time-code" maxlength="10" pattern="[a-fA-F0-9]{10}" autocapitalize="characters">
+    </label>
+    <button type="button" id="restart" class="secondary-button">Cambiar correo o solicitar otro código</button>
+  </div>
   <label class="auth-field"><span>Contraseña</span>
     <input id="password" aria-describedby="password-help" required type="password" autocomplete="new-password" minlength="6" maxlength="256" placeholder="Mínimo 6 caracteres">
   </label>
@@ -51,7 +60,7 @@
   <p class="auth-help">Tu buzón incluye 20 MiB de capacidad estimada. Puedes recibir correo de cualquier dominio. Por ahora, solo podrás enviar a otros buzones de RelNets Mail.</p>
   <div id="challenge"></div>
   <p class="form-error" id="signup-error" role="alert" hidden></p>
-  <button id="create" class="primary-button auth-submit" type="submit" disabled>Crear cuenta</button>
+  <button id="create" class="primary-button auth-submit" type="submit" disabled>Enviar código</button>
 </form>
 <section id="recovery" hidden>
   <p id="created" tabindex="-1"></p>

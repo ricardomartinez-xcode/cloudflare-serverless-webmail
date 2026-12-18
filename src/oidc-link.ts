@@ -12,12 +12,17 @@ const recent = `FROM users u JOIN sessions s ON s.user_id=u.id
    AND a.resource_type='session' AND a.resource_id=s.id AND a.action='auth.login_succeeded')
  AND NOT EXISTS(SELECT 1 FROM audit_logs x WHERE x.actor_user_id=u.id
    AND x.action='auth.oidc_unlinked' AND x.created_at>=s.created_at)
- AND NOT EXISTS(SELECT 1 FROM tenant_signups t WHERE t.user_id=u.id)`;
+ AND NOT EXISTS(SELECT 1 FROM tenant_signups t WHERE t.user_id=u.id
+   AND (?<>1 OR t.verified_contact_hash NOT LIKE 'native:%'))`;
 const eligible = ` AND u.global_role='user' AND u.email=? COLLATE NOCASE
  AND NOT EXISTS(SELECT 1 FROM mail_passkeys p WHERE p.user_id=u.id)`;
 
-function params(p: Principal, now: number) {
-  return [p.user.id, p.sessionId, new Date(now).toISOString(), new Date(now-300000).toISOString()];
+function sharedIdentity(env: Env) {
+  return env.OIDC_ISSUER === "https://sso.relnets.com/realms/RelNets" ? 1 : 0;
+}
+
+function params(p: Principal, now: number, env: Env) {
+  return [p.user.id, p.sessionId, new Date(now).toISOString(), new Date(now-300000).toISOString(),sharedIdentity(env)];
 }
 
 export async function linkStatus(env: Env, p: Principal, enabled: boolean) {
@@ -25,8 +30,8 @@ export async function linkStatus(env: Env, p: Principal, enabled: boolean) {
     EXISTS(SELECT 1 FROM oidc_identities WHERE user_id=?) AS linked,
     EXISTS(SELECT 1 ${recent}) AS fresh,
     EXISTS(SELECT 1 FROM mail_passkeys WHERE user_id=?) AS mfa,
-    EXISTS(SELECT 1 FROM tenant_signups WHERE user_id=?) AS signup`)
-    .bind(p.user.id, ...params(p,Date.now()), p.user.id,p.user.id)
+    EXISTS(SELECT 1 FROM tenant_signups WHERE user_id=? AND (?<>1 OR verified_contact_hash NOT LIKE 'native:%')) AS signup`)
+    .bind(p.user.id, ...params(p,Date.now(),env), p.user.id,p.user.id,sharedIdentity(env))
     .first<{linked:number;fresh:number;mfa:number;signup:number}>();
   const linked = !!row?.linked;
   const managed = mailDomains(env).includes(p.user.email.split("@")[1]?.toLowerCase());
@@ -54,7 +59,7 @@ export async function linkIdentity(request: Request, env: Env, issuer: string, s
   const [insert] = await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare(`INSERT INTO oidc_identities(issuer,subject,user_id,created_at)
       SELECT ?,?,u.id,? ${recent}${eligible}`)
-      .bind(issuer,subject,new Date(now).toISOString(),...params(p,now),email),
+      .bind(issuer,subject,new Date(now).toISOString(),...params(p,now,env),email),
     audit(env,p,"auth.oidc_linked",now,await requestIpHash(request,env))
   ]);
   if (insert.meta.changes!==1) throw new HttpError(403,"No se pudo vincular la cuenta.","link_denied");
@@ -71,7 +76,7 @@ export async function unlinkIdentity(request: Request, env: Env, p: Principal) {
   const now = Date.now();
   const [removed] = await env.WEBMAIL_DB.batch([
     env.WEBMAIL_DB.prepare(`DELETE FROM oidc_identities WHERE user_id IN (SELECT u.id ${recent})`)
-      .bind(...params(p,now)),
+      .bind(...params(p,now,env)),
     audit(env,p,"auth.oidc_unlinked",now,await requestIpHash(request,env)),
     env.WEBMAIL_DB.prepare(`UPDATE sessions SET revoked_at=?,revocation_reason='oidc_unlinked'
       WHERE changes()=1 AND user_id=? AND id<>? AND revoked_at IS NULL`)

@@ -10,19 +10,25 @@ export async function testIndividual(browser,origin,width) {
     const req=route.request(), url=new URL(req.url());
     if (url.origin==="https://challenges.cloudflare.com" && url.pathname==="/turnstile/v0/api.js") {
       return route.fulfill({contentType:"text/javascript",body:
-        'window.turnstile={render:(id,opts)=>{if(opts.action==="signup") opts.callback("test-only-challenge");return "mock"}}'});
+        'window.turnstile={render:(id,opts)=>{if(opts.action==="signup") opts.callback("test-only-challenge");window.turnstile.reset=()=>opts.callback("second-challenge");return "mock"}}'});
     }
     if(url.origin!==origin) {errors.push("unexpected network");return route.abort();}
     if(url.pathname==="/api/auth/config") return route.fulfill({json:{
-      individual:{domains:["relnets.com","relead.com.mx"],siteKey:"test-public"},
+      individual:{domains:["relnets.com"],siteKey:"test-public"},
       mailDomains:["relnets.com","relead.com.mx"],sso:{enabled:false}
     }});
     if(url.pathname==="/api/auth/signup") {
       submitted++;
       const data=req.postDataJSON();
-      if(req.method()!=="POST" || data.domain!=="relead.com.mx" || data.localPart!=="luna" ||
-        data.turnstileToken!=="test-only-challenge") errors.push("wrong form");
-      return route.fulfill({status:201,json:{address:"luna@relead.com.mx",codes:["one","two","three","four","five"]}});
+      if(req.method()!=="POST" || data.domain!=="relnets.com" || data.localPart!=="luna" ||
+        data.recoveryEmail!=="luna@example.test") errors.push("wrong form");
+      if(submitted===1) {
+        if(data.password || data.turnstileToken!=="test-only-challenge") errors.push("premature password");
+        return route.fulfill({status:202,json:{verificationRequired:true}});
+      }
+      if(data.verificationCode!=="012345ABCD" || data.turnstileToken!=="second-challenge" || !data.password)
+        errors.push("verification missing");
+      return route.fulfill({status:201,json:{address:"luna@relnets.com",codes:["one","two","three","four","five"]}});
     }
     return route.continue();
   });
@@ -54,10 +60,10 @@ export async function testIndividual(browser,origin,width) {
     await page.waitForSelector("#login-identifier");
     await page.click("#signup-prompt a");
     await page.waitForSelector("#individual");
-    assert.equal(await page.locator("#domain option").count(),2);
+    assert.equal(await page.locator("#domain option").count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.fill("#local","Luna");
-    await page.selectOption("#domain","relead.com.mx");
+    await page.fill("#contact","luna@example.test");
     assert.equal(await page.getAttribute("#password","minlength"),"6");
     assert.equal(await page.getAttribute("#confirm","minlength"),"6");
     await page.fill("#password","short");
@@ -70,13 +76,17 @@ export async function testIndividual(browser,origin,width) {
     assert.equal(submitted,0);
     await page.fill("#confirm","123abc");
     await page.click("#create");
-    await page.waitForSelector("#recovery");
+    await page.waitForSelector("#verification-code");
     assert.equal(submitted,1);
+    await page.fill("#verification-code","012345ABCD");
+    await page.click("#create");
+    await page.waitForSelector("#recovery");
+    assert.equal(submitted,2);
     assert.ok(await page.locator("#entry-nav").isHidden());
     assert.ok(await page.locator("#back").isHidden());
     assert.equal(await page.inputValue("#password"),"");
     assert.equal(await page.isDisabled("#continue"),true);
-    assert.match(await page.textContent("#created"),/luna@relead\.com\.mx/);
+    assert.match(await page.textContent("#created"),/luna@relnets\.com/);
     await page.check("#saved");
     await page.click("#continue");
     await page.waitForSelector("#login-domain");

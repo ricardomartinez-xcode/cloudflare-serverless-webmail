@@ -37,6 +37,18 @@
   };
   el("saved").onchange = () => { el("continue").disabled = !el("saved").checked; };
   el("continue").onclick = () => location.replace("/");
+  const code = el("verification-code");
+  function verifyStep(active) {
+    el("verification").hidden = !active;
+    code.required = active;
+    code.value = "";
+    el("local").readOnly = el("contact").readOnly = el("domain").disabled = active;
+    submit.textContent = active ? "Crear cuenta" : "Enviar código";
+    status.textContent = active ? "Revisa tu correo. El código vence en 10 minutos." :
+      "Verifica un correo externo antes de crear tu cuenta RelNets.";
+    if (active) code.focus();
+  }
+  el("restart").onclick = () => { if (!pending) { error(""); verifyStep(false); } };
   form.onsubmit = async event => {
     event.preventDefault();
     if (!challenge || pending) return;
@@ -47,20 +59,22 @@
     if (el("password").value !== el("confirm").value) return error("Las contraseñas no coinciden.");
     pending = true;
     submit.disabled = true;
-    submit.textContent = "Creando buzón…";
+    submit.textContent = code.required ? "Creando buzón…" : "Enviando código…";
     error("");
     try {
       const response = await fetch("/api/auth/signup", {
         method:"POST", headers:{"content-type":"application/json"}, redirect:"error", cache:"no-store",
-        body:JSON.stringify({localPart,domain:el("domain").value,password:el("password").value,turnstileToken:challenge})
+        body:JSON.stringify({localPart,domain:el("domain").value,recoveryEmail:el("contact").value.trim(),turnstileToken:challenge,
+          ...(code.required ? {verificationCode:code.value.trim(),password:el("password").value} : {})})
       });
       const data = await response.json();
+      if (response.status === 202 && data.verificationRequired) return verifyStep(true);
       if (response.status === 201 && data.codes?.length === 5) return complete(data);
       error(data.error || "No pudimos completar el registro.");
     } catch { error("No se pudo confirmar el alta. Prueba iniciar sesión antes de repetir el registro."); }
     finally {
       pending = false;
-      submit.textContent = "Crear cuenta";
+      submit.textContent = code.required ? "Crear cuenta" : "Enviar código";
       token("");
       if (!form.hidden) window.turnstile.reset(widget);
     }
@@ -80,14 +94,14 @@
     }
     options(el("domain"),domains);
     form.hidden = false;
-    status.textContent = "Crea una cuenta personal sin correo externo.";
+    verifyStep(false);
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     script.onerror = () => error("No se pudo cargar la verificación de Cloudflare. Recarga la página.");
     script.onload = () => {
       widget = window.turnstile.render("#challenge",{
         sitekey:config.individual.siteKey, action:"signup", theme:"light", size:el("challenge").clientWidth < 300 ? "compact":"flexible",
-        callback:value => { error(""); token(value); },
+        callback:value => token(value),
         "expired-callback":() => token(""),
         "error-callback":() => { token(""); error("No pudimos verificar tu navegador. Inténtalo de nuevo."); return true; }
       });

@@ -30,6 +30,7 @@ async function bounded(body:ReadableStream<Uint8Array>|null){
 }
 /** Authenticated archival copy only: no SMTP, no external fetch, no trust in supplied headers. */
 export async function importEml(request:Request,env:Env,principal:Principal):Promise<Response>{
+  if(env.MAIL_IMPORT_PAUSED==="true") return json({error:"La importación está en pausa.",code:"import_paused"},503);
   const mailboxId=new URL(request.url).searchParams.get("mailboxId")||"";
   if(!isUuid(mailboxId))return json({error:"Selecciona un buzón válido."},400);
   const mailbox=await requireMailboxRole(env,principal,mailboxId,["owner"]);
@@ -56,7 +57,7 @@ export async function importEml(request:Request,env:Env,principal:Principal):Pro
   let parsed:Awaited<ReturnType<PostalMime["parse"]>>;
   try{parsed=await new PostalMime({maxNestingDepth:12,maxHeadersSize:65536}).parse(raw);}catch{return json({error:"No se pudo interpretar el archivo EML."},400);}
   const sender=normalizeAddress(parsed.from?.address||"");
-  if(!isValidAddress(sender))return json({error:"El EML no contiene un remitente válido."},400);
+  if(!isValidAddress(sender)||/[,;\p{Cc}\p{Cf}]/u.test(sender))return json({error:"El EML no contiene un remitente válido."},400);
   if((parsed.attachments||[]).length>16)return json({error:"Máximo 16 adjuntos."},413);
   const id=crypto.randomUUID(),now=new Date().toISOString(),date=now.slice(0,10);
   const sourceKey=`raw/import/${date}/${id}.eml`,bodyKey=`bodies/import/${date}/${id}.json`;
@@ -75,10 +76,13 @@ export async function importEml(request:Request,env:Env,principal:Principal):Pro
       key:`attachments/${id}/${aid}-${name}`,cid:a.contentId?.slice(0,998)||null,disposition:a.disposition==="inline"?"inline":"attachment"};
   });
   if(attachments.reduce((n,a)=>n+a.content.byteLength,0)>MAX)return json({error:"Los adjuntos superan 2 MiB."},413);
+  const storedBody=JSON.stringify(body);
+  // Bound expansion from transfer encoding, HTML-to-text conversion and JSON escaping.
+  if(new TextEncoder().encode(storedBody).byteLength>MAX*2)return json({error:"El texto procesado supera 4 MiB."},413);
   const keys=[sourceKey,bodyKey,...attachments.map(a=>a.key)];
   try{
     await env.MAIL_STORE.put(sourceKey,raw,{httpMetadata:{contentType:"message/rfc822"}});
-    await env.MAIL_STORE.put(bodyKey,JSON.stringify(body),{httpMetadata:{contentType:"application/json; charset=utf-8"}});
+    await env.MAIL_STORE.put(bodyKey,storedBody,{httpMetadata:{contentType:"application/json; charset=utf-8"}});
     for(const a of attachments)await env.MAIL_STORE.put(a.key,a.content,{httpMetadata:{contentType:a.mime}});
     const stmts=[env.WEBMAIL_DB.prepare(`INSERT INTO messages
        (id,mailbox_id,mailbox,direction,sender,envelope_sender,to_json,cc_json,bcc_json,subject,

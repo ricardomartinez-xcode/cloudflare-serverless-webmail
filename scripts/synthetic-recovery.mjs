@@ -1,3 +1,4 @@
+import { verifyMailConnect } from "./test-mail-connect.mjs";
 import { testProtection } from "./test-protection.mjs";
 import assert from "node:assert/strict";
 import { createHash, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
@@ -183,6 +184,7 @@ export async function checkRecovery(sourceDir, destinationDir) {
       .bind(otherId,new Date().toISOString(),otherAddress).run();
     return async (origin,browser) => {
       const previousSession = await verifyRestoredMail(origin, owner, other, snapshot.objects[2].hash);
+      await verifyMailConnect(browser, origin, other);
       await testProtection(browser, origin, owner, previousSession);
     };
   } finally { await destination.dispose(); }

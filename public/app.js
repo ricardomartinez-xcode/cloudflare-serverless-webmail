@@ -262,6 +262,7 @@
       isStarred: Boolean(message.isStarred ?? message.is_starred),
       isSpam: Boolean(message.isSpam ?? message.is_spam),
       imported: message.imported === true,
+      bodyTruncated: message.bodyTruncated === true || message.bodyUnavailable === true,
       importedDate: typeof message.importedDate === "string" ? message.importedDate : "",
       deliveryStatus: String(message.deliveryStatus || message.delivery_status || ""),
       deliveryError: String(message.deliveryError || message.delivery_error || ""),
@@ -436,7 +437,7 @@
     state.section = "mail";
     if (state.listController) state.listController.abort();
     if (state.readerController) state.readerController.abort();
-    for (const dialog of [privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
+    for (const dialog of [connectDialog, privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
@@ -1062,6 +1063,17 @@
       head.append(flags);
     }
 
+    if (message.text && !message.bodyTruncated && activeMailbox()?.role === "owner") {
+      const download = createToolbarButton("Exportar texto (.eml)", () => {
+        if (state.selectedMessage !== message || activeMailbox()?.role !== "owner") return;
+        if (confirm("Se guardará una copia en este dispositivo con el texto y las direcciones visibles, sin HTML, adjuntos ni CCO. ¿Descargar?")) {
+          window.mailTextCopy(message);
+        }
+      }, "download");
+      download.id = "export-text-eml";
+      head.append(download);
+    }
+
     if (message.deliveryStatus === "failed" || message.deliveryStatus === "unknown") {
       const failed = createElement(
         "p",
@@ -1317,6 +1329,7 @@
       showToast("Este buzón no tiene permiso de envío.", true);
       return;
     }
+    if (replyMessage?.imported) return showToast("Usa una dirección verificada en un mensaje nuevo.", true);
     if (replyMessage?.direction === "inbound") {
       const {sender, replyTo} = replyMessage;
       // A single untrusted header must never expand into multiple composer recipients.
@@ -1559,7 +1572,7 @@
   }
 
   function handleGlobalKeys(event) {
-    if (privacyDialog.open || byId("assistant").open) return;
+    if (connectDialog.open || privacyDialog.open || byId("assistant").open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1645,7 +1658,7 @@
   let connectMailbox=null,connectBusy=false;
   const connectGuides={
     gmail:["En Gmail abre Configuración → Ver todos los ajustes → Reenvío y correo POP/IMAP. Agrega el destino, confirma el mensaje de verificación recibido en RelNets y activa el reenvío conservando una copia.","https://support.google.com/mail/answer/10957?hl=es"],
-    outlook:["En Outlook abre Configuración → Correo → Reenvío. Activa el reenvío al destino y conserva una copia de los mensajes.","https://support.microsoft.com/es-es/outlook/turn-on-or-off-automatic-forwarding-in-outlook-com"],
+    outlook:["En Outlook abre Configuración → Correo → Reenvío. Activa el reenvío al destino y conserva una copia de los mensajes.","https://support.microsoft.com/es-es/outlook/mail/turn-automatic-forwarding-on-or-off-in-outlook"],
     icloud:["En iCloud Mail abre Configuración → Reenvío de correo. Activa el reenvío al destino sin eliminar los mensajes originales.","https://support.apple.com/es-mx/guide/icloud/mm6b1a3960/icloud"],
     other:["Consulta los ajustes de reenvío de tu proveedor. Usa solo una cuenta que administras y conserva los mensajes originales.",""]
   };
@@ -1661,9 +1674,16 @@
     if(!mailbox||mailbox.status!=="active")return showToast("Selecciona un buzón activo.",true);
     if(mailbox.role!=="owner")return showToast("Solo el propietario puede transferir correo.",true);
     connectMailbox={id:mailbox.id,address:mailbox.address};
+    connectDialog.querySelector(".composer-fields").scrollTop=0;
     byId("mail-connect-destination").textContent=mailbox.address;
     connectFile.value="";connectStatus.textContent="";connectGuide();connectDialog.showModal();
   };
+  connectDialog.addEventListener("close",()=>{
+    connectMailbox=null;
+    connectFile.value="";
+    byId("mail-connect-destination").textContent="";
+    connectStatus.textContent="";
+  });
   byId("mail-connect-close").onclick=()=>{if(!connectBusy)connectDialog.close();};
   connectDialog.addEventListener("cancel",event=>{if(connectBusy)event.preventDefault();});
   byId("mail-connect-copy").onclick=async()=>{
@@ -1677,14 +1697,25 @@
     if(connectBusy||!connectMailbox||activeMailbox()?.id!==connectMailbox.id)return;
     const file=connectFile.files[0];
     if(!file||!file.name.toLowerCase().endsWith(".eml")||file.size<1||file.size>2*1024*1024){connectStatus.textContent="Selecciona un archivo EML de hasta 2 MiB.";return;}
+    const current=connectMailbox;
     connectBusy=true;connectSubmit.disabled=true;connectStatus.textContent="Importando copia…";
     try{
       const result=await apiFetch("/api/messages/import?mailboxId="+encodeURIComponent(connectMailbox.id),{method:"POST",headers:{"Content-Type":"message/rfc822"},body:file,signal:AbortSignal.timeout(30000)});
+      if(current!==connectMailbox||activeMailbox()?.id!==current.id)return;
       connectStatus.textContent=result.duplicate?"Esta copia ya estaba importada.":"Copia importada en Archivados.";
       connectFile.value="";
       if(state.folder==="archive")loadMessages();
-    }catch(error){connectStatus.textContent=friendlyError(error,"No se confirmó la importación. Puedes repetir el mismo archivo sin duplicarlo.");}
-    finally{connectBusy=false;connectSubmit.disabled=false;}
+      else refreshCounts();
+    }catch(error){
+      if(current!==connectMailbox)return;
+      connectStatus.textContent=error instanceof ApiError && [400,409,413,415,429,503].includes(error.status) && error.details?.error
+        ? error.details.error : friendlyError(error,"No se confirmó la importación. Puedes repetir el mismo archivo sin duplicarlo.");
+    }
+    finally{
+      connectBusy=false;
+      connectSubmit.disabled=false;
+      if(connectDialog.open)connectStatus.scrollIntoView({block:"nearest"});
+    }
   });
 
   const privacyDialog = byId("privacy-dialog");

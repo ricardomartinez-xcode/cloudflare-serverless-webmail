@@ -49,9 +49,9 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     if (context.mail) {
       offer("Resumir",()=>analyze("summary"));
       if (state.session.summaries) offer("Extraer tareas",()=>analyze("tasks"));
-      if (canWrite()) offer("Responder",()=>respond());
+      if (!context.mail.imported && canWrite()) offer("Responder",()=>respond());
     }
-    if (context.mail && canWrite() && state.session.summaries) offer("Sugerir respuesta",()=>analyze("reply"));
+    if (context.mail && !context.mail.imported && canWrite() && state.session.summaries) offer("Sugerir respuesta",()=>analyze("reply"));
     if (canWrite()) offer("Redactar",()=>draft());
     offer("Buscar",()=>find());
     offer("Organizar",order);
@@ -87,6 +87,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
   function respond(text="") {
     if (!context.mail || !canWrite()) return say("Abre un mensaje en un buzón con permiso de envío.");
     const mail=context.mail;
+    if (mail.imported) return say("No se puede responder a una copia importada. Redacta un mensaje nuevo a una dirección verificada.");
     clear();
     compose({text},mail);
   }
@@ -111,6 +112,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     const mail=context.mail;
     if (!mail) return say("Abre el correo y elige Consultar al asistente.");
     if (!mail.text || /-----BEGIN PGP/i.test(mail.text)) return say("Necesito texto sin cifrar. No se enviará contenido a la IA.");
+    if (task==="reply" && mail.imported) return respond();
     if (task==="reply" && !canWrite()) return say("Este buzón es de solo lectura.");
     if (task==="summary") {
       say("Resumen local · Frases del correo\n"+extract(mail.text));

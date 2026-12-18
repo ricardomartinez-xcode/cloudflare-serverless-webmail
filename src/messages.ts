@@ -182,6 +182,7 @@ export async function getMessage(
   );
 
   const bodyObject = await env.MAIL_STORE.get(row.body_key);
+  let bodyUnavailable = true;
   let body: StoredBody = {
     text: "El cuerpo de este mensaje no está disponible.",
     hasHtml: false,
@@ -190,6 +191,7 @@ export async function getMessage(
   if (bodyObject) {
     try {
       body = JSON.parse(await bodyObject.text()) as StoredBody;
+      bodyUnavailable = false;
     } catch {
       console.error("message_body_invalid");
     }
@@ -202,7 +204,7 @@ export async function getMessage(
 
   return json({
     ...messageDto(row),
-    imported:row.source_key?.startsWith("raw/import/")===true,
+    bodyUnavailable,
     importedDate:row.source_key?.startsWith("raw/import/")&&typeof body.importedDate==="string"?body.importedDate:null,
     text: typeof body.text === "string" ? body.text : "",
     html: typeof body.html === "string" ? body.html : "",

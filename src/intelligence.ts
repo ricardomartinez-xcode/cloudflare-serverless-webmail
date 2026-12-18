@@ -40,10 +40,13 @@ export async function summarize(req:Request,env:Env,principal:Principal,id:strin
   const task=body.task===undefined ? "summary" : body.task;
   if (task!=="summary" && task!=="tasks" && task!=="reply") throw new HttpError(400,"Tarea no admitida.");
   const db = env.WEBMAIL_DB;
-  const row=await db.prepare("SELECT mailbox_id,body_key FROM messages WHERE id=? AND is_deleted=0")
-    .bind(id).first<{mailbox_id:string;body_key:string}>();
+  const row=await db.prepare("SELECT mailbox_id,body_key,source_key FROM messages WHERE id=? AND is_deleted=0")
+    .bind(id).first<{mailbox_id:string;body_key:string;source_key:string|null}>();
   if (!row?.mailbox_id) throw new HttpError(404,"Mensaje no disponible.");
   await requireMailboxRole(env,principal,row.mailbox_id,task==="reply" ? ["owner","member"] : ["owner","member","readonly"]);
+  if (task==="reply" && row.source_key?.startsWith("raw/import/")) {
+    throw new HttpError(403,"El remitente de la copia importada no está verificado.","imported_reply");
+  }
   const obj = await env.MAIL_STORE.get(row.body_key);
   if (!obj || obj.size>5*1024*1024) throw new HttpError(422,"Contenido no disponible.");
   const stored=await obj.json<StoredBody>();

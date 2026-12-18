@@ -15,3 +15,11 @@ MBOX, PST y migración masiva requieren procesamiento incremental, estimación p
 ## Despliegue
 
 Candidato separado del trabajo de SMTP2GO en curso. Ejecutar CI y comprobar navegador a 390/1280 px. Aplicar 0014 primero en staging; comprobar que el recurso D1 y R2 sean sintéticos. Solo después de revisar presupuesto y permisos, aplicar migración de producción y desplegar el código aprobado. No aplicar una migración destructiva al revertir. Mantener tabla y objetos importados; conservar la advertencia de procedencia si se revierte la interfaz. No cambiar MX, enviar correo de prueba real ni configurar reenvío sin autorización del titular.
+
+## Controles de integración del 18 de diciembre
+
+El lector y el asistente bloquean respuestas a copias importadas. La API también rechaza la sugerencia de respuesta antes de invocar Workers AI. El límite horario de recepción excluye las copias, mientras que la cuota de almacenamiento las incluye. Se rechazan cuerpos procesados cuyo JSON supere 4 MiB y adjuntos que en conjunto excedan 2 MiB. Para suspender la entrada de nuevos archivos publicar el Worker con MAIL_IMPORT_PAUSED=true y verificar el rechazo 503 en un entorno sintético. Las copias previas conservan su procedencia y siguen siendo legibles. La versión anterior a 0014 desconoce esa procedencia. Si hay importaciones, preferir la pausa y una corrección compatible antes de volver al lector antiguo. Conservar la tabla, D1 y R2.
+
+### Exportar texto
+
+El propietario puede descargar una copia EML desde el lector con confirmación cuando el texto está disponible y completo. El navegador genera un archivo nuevo con asunto, fecha, remitente, direcciones visibles simples y texto UTF-8. Omite HTML, adjuntos, CCO, Reply-To y cabeceras de autenticación. Usa archivo@relnets.invalid cuando no puede representar el remitente como dirección simple. El texto puede contener información privada. El archivo no conserva firmas ni garantiza autenticidad. La codificación base64 puede superar el límite de reimportación. Para conservar el original o restaurar un buzón usar el procedimiento de respaldo.

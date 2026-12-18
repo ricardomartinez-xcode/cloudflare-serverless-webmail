@@ -51,3 +51,14 @@ html,body{max-width:100%;min-width:0} body{font-size:15px} button,a,input,select
 #mail-connect-dialog .composer-header h2 { font-size:19px; }
 #mail-connect-submit { width:100%; }
 #mail-connect-status { color:var(--text); font-weight:600; }
+
+.draft-control { min-width:0; text-align:center; font-size:.8rem; line-height:1.4; overflow-wrap:anywhere; }
+#draft-list > div { display:flex; align-items:center; justify-content:space-between; gap:.35rem; padding:.5rem 0; flex-wrap:wrap; }
+#draft-list { margin-top:1rem; }
+#drafts-dialog .field-help { margin-bottom:.6rem; }
+#composer-dialog .composer-footer { gap:.35rem; }
+@media (max-width:530px) {
+  #composer-dialog .composer-footer { display:grid; grid-template-columns:auto 1fr; padding:6px 12px; }
+  #composer-dialog .draft-control { grid-column:1 / -1; grid-row:1; }
+  #composer-dialog .send-button { justify-self:end; }
+}

@@ -117,6 +117,7 @@ window.mailProtection = function(api) {
         if (!active() || field.value!==before || armored.length>1900000) throw new Error();
         field.value = armored;
         field.readOnly = true;
+        field.dispatchEvent(new Event("input",{bubbles:true}));
         document.getElementById("compose-attachments").disabled=true;
         document.getElementById("seal-text").textContent="Texto cifrado con OpenPGP";
         dialog.close();
@@ -150,5 +151,14 @@ window.mailProtection = function(api) {
       }
     };
   }
-  return {manage,authenticate,seal,reading,clear:()=>{reset();dialog.close();}};
+  function draft(create,handler) {
+    view(create ? "Autoguardar en este navegador" : "Abrir borrador cifrado",
+      create ? "Usa una frase única que puedas recordar. Se guardarán destinatarios, asunto y texto cifrados con OpenPGP, sin adjuntos. La frase no se recupera. No uses la contraseña de Mail ni la frase del destinatario."
+        : "Introduce la frase del borrador. Revisa los destinatarios y vuelve a adjuntar los archivos antes de enviar.",
+      "Frase privada del borrador",create ? "Activar" : "Abrir",async (password,active)=>{
+        await handler(password,active);
+        if (active()) dialog.close();
+      },{repeat:create,autocomplete:create ? "new-password" : "off",error:"No se pudo abrir el borrador. Revisa la frase y el buzón."});
+  }
+  return {manage,authenticate,seal,reading,draft,clear:()=>{reset();dialog.close();}};
 };

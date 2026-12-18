@@ -1,3 +1,4 @@
+import {verifyDrafts} from "./test-drafts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import PostalMime from "postal-mime";
@@ -62,6 +63,7 @@ export async function verifyMailConnect(browser, origin, credentials) {
       assert.equal(copy.subject, subject);
       assert.equal(copy.text.trim(),"Texto histórico 📬");
       assert.ok(!copy.bcc && !copy.replyTo && !copy.html && !copy.attachments.length);
+      await verifyDrafts(page,width);
       assert.deepEqual(errors, []);
       console.log("Mail Connect OK", width, "CSRF, archive, deduplication, reply block and text export");
     } finally {

@@ -8,7 +8,7 @@
     <meta name="description" content="Webmail privado y administración de buzones de RelNets.">
     <title>RelNets Mail</title>
     <link rel="stylesheet" href="/styles.css?v=20261214d">
-    <link rel="stylesheet" href="/hosting.css?v=20261218a">
+    <link rel="stylesheet" href="/hosting.css?v=20261218b">
     <link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48">
     <link rel="icon" href="/brand/mail.svg" type="image/svg+xml" sizes="any">
     <link rel="apple-touch-icon" href="/brand/mail-touch.png">
@@ -16,10 +16,11 @@
     <script src="/purify.min.js?v=3.5.1" defer></script>
     <script src="/reader.js?v=20261213d" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
-    <script src="/protection.js?v=20261214d" defer></script>
+    <script src="/protection.js?v=20261218b" defer></script>
     <script src="/assistant.js?v=20261218a" defer></script>
     <script src="/mail-export.js?v=20261218a" defer></script>
-    <script src="/app.js?v=20261218a" defer></script>
+    <script src="/drafts.js?v=20261218b" defer></script>
+    <script src="/app.js?v=20261218b" defer></script>
     <script src="/hosting.js?v=20261216b" defer></script>
   </head>
   <body>
@@ -177,6 +178,9 @@
           <button class="folder-button is-active" type="button" data-folder="inbox" aria-current="page">
             <span class="folder-label"><img class="folder-icon" src="/icons/inbox.svg" alt=""> Recibidos</span>
             <span class="folder-count" id="count-inbox" aria-label="Mensajes recibidos">—</span>
+          </button>
+          <button class="folder-button" type="button" id="drafts-open" aria-haspopup="dialog">
+            <span class="folder-label"><img class="folder-icon" src="/icons/file.svg" alt=""> Borradores</span>
           </button>
           <button class="folder-button" type="button" data-folder="sent">
             <span class="folder-label"><img class="folder-icon" src="/icons/send.svg" alt=""> Enviados</span>
@@ -369,6 +373,10 @@
 
         <footer class="composer-footer">
           <button class="text-button danger-text" id="discard-button" type="button">Descartar</button>
+          <div class="draft-control">
+            <button class="text-button" id="draft-enable" type="button" aria-haspopup="dialog">Autoguardar</button>
+            <span id="draft-status" role="status"></span>
+          </div>
           <button class="primary-button send-button" id="send-button" type="submit">
             <span class="button-label">Enviar</span>
             <span class="button-progress" hidden>Enviando…</span>
@@ -407,6 +415,20 @@
           <button id="protect-ok" type="submit" class="primary-button"></button>
         </footer>
       </form>
+    </dialog>
+
+    <dialog class="composer compact-dialog" id="drafts-dialog" aria-labelledby="drafts-title">
+      <div class="composer-form">
+        <header class="composer-header">
+          <div><p class="eyebrow">En este navegador</p><h2 id="drafts-title">Borradores cifrados</h2></div>
+          <button class="icon-button" type="button" id="drafts-close" aria-label="Cerrar"><img src="/icons/x.svg" alt=""></button>
+        </header>
+        <div class="composer-fields">
+          <p class="field-help">Activa Autoguardar al redactar. Puedes guardar hasta 10 borradores por buzón, de 512 KiB cada uno. Los adjuntos quedan fuera.</p>
+          <p class="field-help">Necesitarás tu frase para abrirlos. Si borras los datos del sitio o pierdes la frase, no podremos recuperarlos.</p>
+          <div id="draft-list" role="status"></div>
+        </div>
+      </div>
     </dialog>
 
     <dialog class="composer compact-dialog" id="mail-connect-dialog" aria-labelledby="mail-connect-title">

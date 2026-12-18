@@ -428,7 +428,11 @@ describe("hosted internal mail", () => {
 
 describe("private mail summaries", () => {
   it("limits model input, rejects active output and skips protected text", async () => {
-    const {summaryInput,parseSummary} = await import("../src/intelligence");
+    const {summaryInput,parseSummary,parseModelOutput} = await import("../src/intelligence");
+    const message={content:JSON.stringify({summary:"Informe semanal."})};
+    expect(parseModelOutput({choices:[{message,finish_reason:"stop"}]})).toEqual("Informe semanal.");
+    expect(()=>parseModelOutput({choices:[{message,finish_reason:"length"}]})).toThrow();
+    expect(()=>parseModelOutput({choices:[{message:{...message,tool_calls:[{}]},finish_reason:"stop"}]})).toThrow();
     for (const prefix of ["-----BEGIN PGP MESSAGE-----", "Contraseña", "OTP", "Password"]) {
       expect(summaryInput(prefix + " texto de prueba".repeat(12))).toBe("");
     }
@@ -474,7 +478,7 @@ describe("private mail summaries", () => {
         html:"private-html",attachments:["private-file"]
       }));
       await expect(run()).rejects.toMatchObject({status:503});
-      expect(calls[0]).toMatchObject({name:model,input:{max_tokens:512,temperature:0}});
+      expect(calls[0]).toMatchObject({name:model,input:{max_tokens:1024,reasoning_effort:"low",temperature:0}});
       expect(JSON.stringify(calls)).not.toMatch(/private-|example.org|tools/);
       expect(await (await run(owner,true,ai,"tasks")).json()).toEqual({summary:"Reunión el jueves."});
       expect(JSON.stringify(calls[1])).toContain("tareas y plazos");
@@ -482,9 +486,9 @@ describe("private mail summaries", () => {
       expect(JSON.stringify(calls[2])).toContain("Redacta una respuesta");
       expect(last.filter(r=>r.status==="fulfilled")).toHaveLength(1);
       await expect(run()).rejects.toMatchObject({status:429});
-      for (let i=0;i<8;i++) {
+      for (let i=0;i<1;i++) {
         const uid=await insertUser("budget-"+i);
-        await env.WEBMAIL_DB.prepare("INSERT INTO mail_ai_usage VALUES (?,?,?)").bind(now.slice(0,10),uid,i===7?1:3).run();
+        await env.WEBMAIL_DB.prepare("INSERT INTO mail_ai_usage VALUES (?,?,?)").bind(now.slice(0,10),uid,3).run();
       }
       await membership(other,firstMailbox,"member");
       await expect(run(other)).rejects.toMatchObject({status:429});

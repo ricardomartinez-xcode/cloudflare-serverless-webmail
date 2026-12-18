@@ -1515,7 +1515,7 @@
     }
     if (localCount > 5) return setComposeError("Puedes incluir hasta 5 direcciones internas por mensaje.");
     if (!localCount && !state.session?.internalOnly && state.session?.smtp2go === true) {
-      if(!confirm("Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
+      if(!confirm("SMTP2GO procesará el mensaje y sus adjuntos para la entrega externa. Confirma que los destinatarios mantienen una relación legítima contigo o han solicitado este mensaje. No se permite el correo no solicitado ni el reenvío automático. ¿Enviar?"))return;
       formData.set("smtp2goConsent","yes");
     }
     const submissionId = state.composeRequestId || uniqueId();

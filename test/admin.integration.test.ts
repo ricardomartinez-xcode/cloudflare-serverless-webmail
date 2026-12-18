@@ -77,7 +77,7 @@ describe("administrative users and mailboxes", () => {
       AI:{async run(){throw new Error("unexpected inference");}}};
     const result=await handleAdminRequest(req,settings,admin);
     const data=await result!.json();
-    expect(data).toMatchObject({services:{aiEnabled:true,aiBinding:true,aiDayLimit:25,aiUserLimit:3,
+    expect(data).toMatchObject({services:{aiEnabled:true,aiBinding:true,aiDayLimit:6,aiUserLimit:3,
       smtpSelected:false,smtpCredential:true},summary:{aiToday:expect.any(Number),smtpRecipients24h:expect.any(Number)}});
     expect(JSON.stringify(data)).not.toContain("synthetic-marker");
   });

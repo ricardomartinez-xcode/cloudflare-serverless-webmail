@@ -685,7 +685,7 @@ async function handleSession(request: Request, env: Env, principal: Principal): 
       "SELECT 1 FROM tenant_signups WHERE user_id=? AND verified_contact_hash LIKE 'native:%'"
     ).bind(principal.user.id).first(),
     smtp2go:env.SMTP2GO_ENABLED === "true",
-    summaries:env.MAIL_SUMMARY_ENABLED === "true" && !!env.AI,
+    summaries:env.MAIL_SUMMARY_ENABLED === "true" && !!(env.MAIL_AI || env.AI),
     mailboxes: principal.mailboxes,
     sessionExpiresAt: principal.sessionExpiresAt,
     domain: env.MAIL_DOMAIN,

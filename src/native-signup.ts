@@ -10,7 +10,7 @@ export function nativeDomains(env: Env): string[] {
   const domains = (env as Env & {NATIVE_SIGNUP_DOMAINS?:string}).NATIVE_SIGNUP_DOMAINS;
   if (!domains || env.EMAIL_ROUTING_MODE !== "catch_all" ||
       !env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY?.trim()) return [];
-  try { if (!smtp2goEnabled(env, verificationSender)) return []; }
+  try { if (!smtp2goEnabled(verificationTransport(env), verificationSender)) return []; }
   catch { return []; }
   const allowed = mailDomains(env);
   return [...new Set(domains.split(",").map(x=>x.trim()).filter(x=>x==="relnets.com" && allowed.includes(x)))];
@@ -34,6 +34,13 @@ function personalName(value: unknown) {
 
 const verificationSender = "no-reply@relnets.com";
 
+// Dedicated opt-in for transactional verification only. No user-selected sender or content.
+function verificationTransport(env: Env): Env {
+  const enabled=(env as Env & { SIGNUP_EMAIL_ENABLED?:string }).SIGNUP_EMAIL_ENABLED;
+  if (enabled!=="true") return env;
+  return {...env, SMTP2GO_ENABLED:"true", SMTP2GO_SENDER_DOMAINS:"relnets.com"};
+}
+
 async function verifyContact(env: Env, address: string, ip: string, body: Record<string, unknown>) {
   const contact = validateUserEmail(body.recoveryEmail);
   if (mailDomains(env).includes(contact.split("@").at(-1)!)) {
@@ -51,7 +58,7 @@ async function verifyContact(env: Env, address: string, ip: string, body: Record
       n => n.toString(16).padStart(2,"0")).join("").toUpperCase();
     try {
       await reserveSmtp2go(env,crypto.randomUUID(),1).run();
-      await sendSmtp2go(env,{
+      await sendSmtp2go(verificationTransport(env),{
         from:verificationSender, to:[contact], cc:[], bcc:[], attachments:[],
         subject:"Verifica tu correo para crear tu cuenta RelNets",
         text:`Tu código para registrar ${address} es ${code}. Caduca en 10 minutos. No lo compartas. Si no solicitaste esta cuenta, ignora el mensaje.`

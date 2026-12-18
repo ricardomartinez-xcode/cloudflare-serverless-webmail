@@ -6,8 +6,9 @@ import { bytesToBase64Url, hashPassword } from "../src/security";
 
 const origin = "https://mail.relnets.com";
 const path = "/api/account/oidc";
-const issuer = "https://sso.relnets.com/realms/relnets-mail";
-const enabled = {...env, OIDC_ENABLED:"true", OIDC_CLIENT_SECRET:"synthetic-client"} as unknown as Env;
+for (const realm of ["relnets-mail","RelNets"]) {
+const issuer = "https://sso.relnets.com/realms/"+realm;
+const enabled = {...env, OIDC_ISSUER:issuer,OIDC_CLIENT_ID:realm==="RelNets"?"relnets-mail":"relnets-mail-web", OIDC_ENABLED:"true", OIDC_CLIENT_SECRET:"synthetic-client"} as unknown as Env;
 
 function call(route:string, method="GET", cookie="", csrf="", body?:object, settings=enabled) {
   return worker.fetch(new Request(origin+route,{method,headers:{
@@ -16,7 +17,7 @@ function call(route:string, method="GET", cookie="", csrf="", body?:object, sett
 }
 const cookieOf = (r:Response) => r.headers.get("set-cookie")!.split(";")[0];
 
-it("binds an explicit OIDC link to one recent local session and revokes federated access on unlink",async()=>{
+it(realm+" binds an explicit OIDC link to one recent local session and revokes federated access on unlink",async()=>{
   const id=crypto.randomUUID(), email="member@relnets.com", password="a synthetic test phrase";
   const record=await hashPassword(password,100000), now=new Date().toISOString();
   const db=env.WEBMAIL_DB;
@@ -25,6 +26,14 @@ it("binds an explicit OIDC link to one recent local session and revokes federate
      global_role,status,must_change_password,created_at,updated_at)
     VALUES(?,?,?,'Member',?,?,'PBKDF2-HMAC-SHA-256',100000,'user','active',0,?,?)`)
     .bind(id,email,email,record.hash,record.salt,now,now).run();
+  const mailbox=crypto.randomUUID();
+  if (realm==="RelNets") {
+    await db.batch([
+      db.prepare("INSERT INTO mailboxes(id,local_part,address,status,plus_addressing,created_by_user_id,created_at,updated_at) VALUES(?,?,?,'active',1,?,?,?)").bind(mailbox,"member",email,id,now,now),
+      db.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'owner',?,?)").bind(mailbox,id,now,now),
+      db.prepare("INSERT INTO tenant_signups(user_id,mailbox_id,tenant_domain,verified_contact_hash,created_at) VALUES(?,?,'relnets.com',?,?)").bind(id,mailbox,"native:"+id,now)
+    ]);
+  }
   const login=()=>call("/api/auth/login","POST","","",{identifier:email,password});
   const native=await login(), cookie=cookieOf(native), other=cookieOf(await login());
   const csrf=(await native.json<{csrfToken:string}>()).csrfToken;
@@ -78,6 +87,13 @@ it("binds an explicit OIDC link to one recent local session and revokes federate
     expect((await callback(cookie)).headers.get("location")).toBe("/?sso_link=complete");
     await denied(callback(cookie));
     expect((await manage("POST")).status).toBe(405);
+    if(realm==="RelNets") {
+      await denied((await flow(false,{email:"member@example.test"}))());
+      await denied((await flow(false,{email:"member@relnets.com.example.test"}))());
+      await db.prepare("DELETE FROM mailbox_members WHERE mailbox_id=?").bind(mailbox).run();
+      await denied((await flow(false))());
+      await db.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'owner',?,?)").bind(mailbox,id,now,now).run();
+    }
     const signed=await (await flow(false))();
     expect(signed.headers.get("location")).toBe("/");
     const session=signed.headers.getSetCookie().find(v=>v.startsWith("__Host-webmail_session="))!.split(";")[0];
@@ -96,3 +112,5 @@ it("binds an explicit OIDC link to one recent local session and revokes federate
     expect((await call(path,"POST",freshCookie,freshCsrf)).status).toBe(403);
   } finally {spy.mockRestore();}
 });
+
+}

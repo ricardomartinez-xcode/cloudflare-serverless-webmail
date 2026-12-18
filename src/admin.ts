@@ -1,3 +1,4 @@
+import { AI_DAY_LIMIT, AI_USER_LIMIT, summaryAvailable } from "./intelligence";
 import { probeImageProxy } from "./image-proxy";
 import { smtp2goBudget, smtp2goCycle } from "./smtp2go";
 import { readEngineProbe, runEngineProbe } from "./mail-engine";
@@ -221,8 +222,17 @@ async function hostingSummary(env: Env): Promise<Response> {
     (SELECT count(*) FROM mailboxes WHERE status='disabled' AND deleted_at IS NULL) AS disabledMailboxes,
     (SELECT count(*) FROM messages WHERE mailbox_id IS NOT NULL) AS linkedMessages,
     (SELECT count(*) FROM messages WHERE mailbox_id IS NULL) AS archivedMessages,
-    (SELECT coalesce(sum(raw_size),0) FROM messages) AS approximateBytes`).first();
-  return json({ summary, domain: env.MAIL_DOMAIN, routingMode: routingMode(env) });
+    (SELECT coalesce(sum(raw_size),0) FROM messages) AS approximateBytes,
+    (SELECT coalesce(sum(attempts),0) FROM mail_ai_usage WHERE day=date('now')) AS aiToday,
+    (SELECT coalesce(sum(recipient_count),0) FROM smtp2go_attempts
+      WHERE attempted_at >= unixepoch()-86400) AS smtpRecipients24h`).first();
+  const services = {
+    aiEnabled:summaryAvailable(env), aiBinding:!!env.AI,
+    aiDayLimit:AI_DAY_LIMIT, aiUserLimit:AI_USER_LIMIT,
+    smtpSelected:env.SMTP2GO_ENABLED==="true", smtpCredential:!!env.SMTP2GO_API_KEY,
+    cloudflareBinding:!!env.SEND_EMAIL
+  };
+  return json({ summary, services, domain: env.MAIL_DOMAIN, routingMode: routingMode(env) });
 }
 
 async function issueSetupLink(

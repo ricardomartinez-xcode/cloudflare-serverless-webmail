@@ -151,3 +151,13 @@ Cierre verificado del [PR 43](https://github.com/ricardomartinez-xcode/cloudflar
 ## 18 de diciembre de 2026 · Integración de Mail Connect
 
 Sobre main 9f0493b y Worker ebf81cf6-7fb1-4490-b53a-9d55692e14ff, el único trabajo remoto fuera de main era d66b966 del PR #44. La integración conserva el commit original. Incluye exportación EML de texto, límites por archivo y protección ante respuestas a identidades importadas en el lector, el asistente y la API. Ver MAIL-CONNECT.md para límites, pausa y reversión. La migración 0014 es aditiva y se aplicó primero a staging aislado. La publicación y la versión efectiva deben contrastarse con el PR de integración y la API de Cloudflare. No se cambia el proveedor de envío ni se configura reenvío externo. Pendientes la transferencia masiva, el presupuesto para mayor volumen y la validación independiente de la ruta SMTP externa.
+
+## 18 de diciembre · PR #46 sobre 0f4c764
+
+El editor anterior perdía el texto al cerrar. Ahora permite activar un borrador local por redacción, cifrado en el navegador con OpenPGP.js, con reanudación desde Carpetas → Borradores. El autoguardado espera 1,4 segundos tras editar y compara revisiones antes de sobrescribir. Ver PRIVACY.md. El servidor conserva la misma idempotencia de envío.
+
+La búsqueda incorpora Para/CC, leído, importado y fechas UTC desde inclusive y antes exclusiva. El lector muestra hasta ocho mensajes anteriores para referencias de nuevas entradas MIME. La consulta usa el buzón y su identificador, omite spam, papelera e importaciones. Las cabeceras son indicios falsificables. No hay agrupación bidireccional ni reconstrucción del histórico. Se añadió el vencimiento estimado por inactividad en las sesiones del titular.
+
+Administración muestra configuración y contadores agregados de SMTP2GO y Workers AI. No hay cambios de facturación, permisos, proveedores, migraciones ni procesos nuevos. El consumo adicional corresponde al cifrado y almacenamiento del navegador, una consulta acotada para mensajes con referencias y contadores en el resumen administrativo. No se ha medido carga sostenida.
+
+El Worker previo 390884fa-fc55-43e4-9e05-035c451edd64 admite los cuerpos con el nuevo campo opcional. Ante fallos de lectura, aislamiento o autenticación, verificar el despliegue actual y revertir al anterior si sigue siendo compatible. Preservar IndexedDB para reanudar borradores con un cliente compatible. Verificar la versión publicada y los resultados vigentes en el PR #46.

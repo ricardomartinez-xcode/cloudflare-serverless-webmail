@@ -3,6 +3,8 @@ import { readJsonObject } from "./auth";
 import type { Principal, StoredBody } from "./types";
 import { HttpError, json } from "./utils";
 
+export const AI_DAY_LIMIT = 25;
+export const AI_USER_LIMIT = 3;
 export const model = "@cf/openai/gpt-oss-20b";
 
 const tasks = {
@@ -55,9 +57,9 @@ export async function summarize(req:Request,env:Env,principal:Principal,id:strin
   const day = new Date().toISOString().slice(0,10);
   // Reserve before calling the model. Failed and timed-out calls consume the same budget.
   const limit=await db.prepare(`INSERT INTO mail_ai_usage(day,user_id,attempts)
-    SELECT ?,?,1 WHERE (SELECT COALESCE(sum(attempts),0) FROM mail_ai_usage WHERE day=?) < 25
-    ON CONFLICT(day,user_id) DO UPDATE SET attempts=attempts+1 WHERE attempts<3`)
-    .bind(day,principal.user.id,day).run();
+    SELECT ?,?,1 WHERE (SELECT COALESCE(sum(attempts),0) FROM mail_ai_usage WHERE day=?) < ?
+    ON CONFLICT(day,user_id) DO UPDATE SET attempts=attempts+1 WHERE attempts<?`)
+    .bind(day,principal.user.id,day,AI_DAY_LIMIT,AI_USER_LIMIT).run();
   if (!limit.meta.changes) throw new HttpError(429,"Límite diario de IA alcanzado.");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

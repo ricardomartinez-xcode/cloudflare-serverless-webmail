@@ -218,3 +218,9 @@ Solo lectura pública. Sin altas reales, uso de códigos privados ni envíos. No
 Se restauraron y verificaron los cortes privados 0010 y 0011 con verify_mail_backup.py. Son históricos. El inventario posterior a 0013 contenía 469 mensajes y 1050 objetos R2 (31 184 058 bytes), sin referencias ausentes en la comparación de claves. No se comprobó el contenido de todos los objetos actuales. Staging remoto recibió 0014 con D1 y R2 sintéticos separados. check:ui y git diff --check correctos.
 
 El CI del PR de integración ejecuta scripts/test-mail-connect.mjs con datos sintéticos a 390 y 1280 px y test/authorization.integration.test.ts con D1/R2 emulados. Consultar el resultado del commit exacto antes de promover. Ninguna prueba requiere envíos reales ni importar correo privado.
+
+## PR #46 · 18 de diciembre
+
+La primera ejecución sobre a148fc5 pasó en GitHub Actions 50238804171. El escenario sintético de borradores comprueba formato binario, guardado tras editar, recarga, frase incorrecta, recuperación, descarte y ausencia de marcadores privados en solicitudes observadas a 390 y 1280 px. La integración amplía cobertura de fechas, CCO, cabeceras MIME entre buzones, filtros y métricas administrativas. Consultar CI del commit final en el PR. No implica pruebas sobre buzones privados ni entrega externa.
+
+El diagnóstico de ciclo de SMTP2GO mediante Aeris devolvió 1 usado de 1000. El registro D1 de reservas SMTP2GO estaba vacío, con tres envíos aceptados históricos en mensajes. No se atribuye el uso del proveedor a este Worker. La versión previa tenía la credencial y SEND_EMAIL, SMTP2GO sin seleccionar y Workers AI sin binding. No se realizó inferencia ni se enviaron mensajes externos.

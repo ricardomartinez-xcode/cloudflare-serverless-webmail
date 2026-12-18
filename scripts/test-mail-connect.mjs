@@ -1,3 +1,4 @@
+import {verifyDrafts} from "./test-drafts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import PostalMime from "postal-mime";
@@ -46,6 +47,11 @@ export async function verifyMailConnect(browser, origin, credentials) {
         await page.getByText(expected,{exact:true}).waitFor();
       }
       await page.click("#mail-connect-archive");
+      await page.click("#filter-open");
+      await page.fill("#filter-to","separate@mailbox.test");
+      await page.selectOption("#filter-state","es:importado");
+      await page.click("#filter-form button[type=submit]");
+      await page.waitForFunction(()=>document.querySelector("#folder-summary").textContent.includes("es:importado"));
       await page.locator(".message-card").filter({hasText:subject}).click();
       await page.getByText(/Copia importada · Remitente no verificado/).waitFor();
       assert.equal(await page.getByRole("button",{name:"Responder", exact:true}).count(),0);
@@ -62,6 +68,7 @@ export async function verifyMailConnect(browser, origin, credentials) {
       assert.equal(copy.subject, subject);
       assert.equal(copy.text.trim(),"Texto histórico 📬");
       assert.ok(!copy.bcc && !copy.replyTo && !copy.html && !copy.attachments.length);
+      await verifyDrafts(page,width);
       assert.deepEqual(errors, []);
       console.log("Mail Connect OK", width, "CSRF, archive, deduplication, reply block and text export");
     } finally {

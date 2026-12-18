@@ -44,7 +44,8 @@ export async function accountSessions(request: Request, env: Env, principal: Pri
         // The random database key is distinct from the session cookie. Never put it in a URL.
         ...(row.id === sessionId ? {} : {id:row.id}),
         device:deviceLabel(row.user_agent),
-        createdAt:row.created_at, lastSeenAt:row.last_seen_at, expiresAt:row.expires_at
+        createdAt:row.created_at, lastSeenAt:row.last_seen_at, expiresAt:row.expires_at,
+        idleExpiresAt:new Date(Math.min(Date.parse(row.expires_at), Date.parse(row.last_seen_at)+idleTtl(env)*1000)).toISOString()
       })),
       events: events.results
     });

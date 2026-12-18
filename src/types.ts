@@ -60,6 +60,7 @@ export interface StoredBody {
   hasHtml: boolean;
   truncated: boolean;
   importedDate?: string | null;
+  parents?: string[];
 }
 
 export const MAX_RECIPIENTS = 50;

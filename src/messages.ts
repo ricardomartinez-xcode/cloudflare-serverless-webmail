@@ -89,12 +89,28 @@ export async function listMessages(
 
   // Only fixed operators contribute SQL. Treat % and _ in user terms literally.
   const freeText:string[]=[];
-  for (const part of search.match(/(?:de:|asunto:)?"[^"]*"|\S+/gi) || []) {
+  for (const part of search.match(/(?:de:|asunto:|para:)?"[^"]*"|\S+/gi) || []) {
     const key=part.toLowerCase();
     if (key==="con:adjuntos") conditions.push("attachment_count>0");
     else if (key==="es:no-leido" || key==="es:no-leído") conditions.push("is_read=0");
     else if (key==="es:destacado") conditions.push("is_starred=1");
-    else if (/^(de|asunto):.+/i.test(part)) {
+    else if (key==="es:leido" || key==="es:leído") conditions.push("is_read=1");
+    else if (key==="es:importado") conditions.push("source_key LIKE 'raw/import/%'");
+    else if (/^(desde|antes):/.test(key)) {
+      const day = key.slice(6);
+      const date = new Date(day + "T00:00:00.000Z");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) ||
+          date.toISOString().slice(0,10)!==day) return json({error:"Usa una fecha válida en formato AAAA-MM-DD."},400);
+      conditions.push(key.startsWith("desde:") ? "received_at >= ?" : "received_at < ?");
+      bindings.push(date.toISOString());
+    } else if (key.startsWith("para:")) {
+      const value = part.slice(5).replace(/^"(.*)"$/,"$1");
+      if (!value) continue;
+      // Never disclose Bcc membership through matching or result counts.
+      conditions.push("(to_json LIKE ? ESCAPE '\\' OR cc_json LIKE ? ESCAPE '\\')");
+      const pattern = `%${escapeLike(value)}%`;
+      bindings.push(pattern,pattern);
+    } else if (/^(de|asunto):.+/i.test(part)) {
       const value=part.slice(part.indexOf(":")+1).replace(/^"(.*)"$/,"$1");
       if (!value) continue;
       conditions.push(key.startsWith("de:") ? "sender LIKE ? ESCAPE '\\'" : "subject LIKE ? ESCAPE '\\'");
@@ -197,6 +213,20 @@ export async function getMessage(
     }
   }
 
+  // Headers suggest relationships only. Never load a related body or change its read state here.
+  let related: {id:string; subject:string; at:string}[] = [];
+  if (!row.is_deleted && !row.is_spam && row.source_key?.startsWith("raw/inbound/") &&
+      Array.isArray(body.parents) && body.parents.length > 0 && body.parents.length <= 8 &&
+      body.parents.every(id => typeof id==="string" && id.length<=256)) {
+    const slots = body.parents.map(()=>"?").join(",");
+    const parents = await env.WEBMAIL_DB.prepare(
+      `SELECT id,subject,received_at AS at FROM messages WHERE mailbox=? AND mailbox_id=? AND id<>?
+       AND direction='inbound' AND is_deleted=0 AND is_spam=0 AND source_key LIKE 'raw/inbound/%'
+       AND message_id IN (${slots}) ORDER BY received_at DESC, id DESC LIMIT 8`
+    ).bind(row.mailbox,row.mailbox_id,row.id,...body.parents).all<{id:string;subject:string;at:string}>();
+    related = parents.results;
+  }
+
   const attachments = await env.WEBMAIL_DB.prepare(
     `SELECT id, message_id, filename, mime_type, byte_size, content_id, disposition
      FROM attachments WHERE message_id = ? ORDER BY filename`
@@ -205,6 +235,7 @@ export async function getMessage(
   return json({
     ...messageDto(row),
     bodyUnavailable,
+    related,
     importedDate:row.source_key?.startsWith("raw/import/")&&typeof body.importedDate==="string"?body.importedDate:null,
     text: typeof body.text === "string" ? body.text : "",
     html: typeof body.html === "string" ? body.html : "",

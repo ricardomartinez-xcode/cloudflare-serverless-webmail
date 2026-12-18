@@ -256,9 +256,19 @@ describe("synthetic MIME delivery through authenticated inline preview", () => {
     await env.WEBMAIL_DB.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'readonly',?,?)")
       .bind(mailbox,user.id,now,now).run();
     const messageId = "<" + crypto.randomUUID() + "@example.test>";
+    const prior = "<" + crypto.randomUUID() + "@example.test>";
+    const parent = crypto.randomUUID();
+    const other = "ae3c7a10-2de1-4aac-8a6e-7202130e6102";
+    for (const [key,box,addr] of [[parent,mailbox,to],[crypto.randomUUID(),other,"other@example.test"]]) {
+      await env.WEBMAIL_DB.prepare(`INSERT INTO messages
+        (id,mailbox_id,mailbox,direction,sender,envelope_sender,body_key,source_key,message_id,received_at,delivery_status,subject)
+        VALUES(?,?,?,'inbound','sender@example.test','sender@example.test','body','raw/inbound/synthetic',?,?,'received','Previous')`)
+        .bind(key,box,addr,prior,now).run();
+    }
     const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     const raw = [
       "From: sender@example.test", "To: " + to, "Message-ID: " + messageId,
+      "References: "+prior, "In-Reply-To: "+prior,
       "Subject: Synthetic newsletter", "MIME-Version: 1.0",
       'Content-Type: multipart/related; boundary="fixture"', "",
       "--fixture", "Content-Type: text/html; charset=utf-8", "", '<img src="cid:logo@test">',
@@ -284,6 +294,10 @@ describe("synthetic MIME delivery through authenticated inline preview", () => {
     expect(response.status).toBe(200);
     const message = await response.json<{html:string; attachments:{id:string; contentId:string}[]}>();
     expect(message.html).toContain("cid:logo@test");
+    expect(message).toMatchObject({related:[{id:parent,subject:"Previous"}]});
+    await env.WEBMAIL_DB.prepare("UPDATE messages SET is_spam=1 WHERE id=?").bind(parent).run();
+    expect(await (await dispatch("/api/messages/"+id,{headers})).json()).toMatchObject({related:[]});
+    await env.WEBMAIL_DB.prepare("DELETE FROM messages WHERE message_id=?").bind(prior).run();
     expect(message.attachments).toHaveLength(1);
     expect(message.attachments[0].contentId).toContain("logo@test");
     const path = "/api/messages/" + id + "/inline/" + message.attachments[0].id;
@@ -377,7 +391,7 @@ describe("account session management", () => {
     expect(response.headers.get("cache-control")).toContain("no-store");
     const data = await list(current);
     expect(data.sessions).toHaveLength(1);
-    expect(data.sessions[0]).toMatchObject({current:true,device:"Safari · iOS"});
+    expect(data.sessions[0]).toMatchObject({current:true,device:"Safari · iOS",idleExpiresAt:expect.any(String)});
     expect(data.sessions[0]).not.toHaveProperty("id");
     expect(JSON.stringify(data)).not.toMatch(/private-marker|ip_hash|user_agent|token|metadata|resource_id/i);
     expect(data.events.filter(e => e.action === "auth.login_failed")).toHaveLength(1);

@@ -168,6 +168,15 @@ describe("bulk message actions", () => {
       expect((await matches("asunto:10%_neto")).totalCount).toBe(1);
       expect((await matches("asunto:10%neto")).totalCount).toBe(0);
       expect((await matches("de:other@example.com")).totalCount).toBe(0);
+      await env.WEBMAIL_DB.prepare("UPDATE messages SET to_json=?,cc_json=?,bcc_json=?,received_at=? WHERE id=?")
+        .bind('["to_test@example.test"]','["copy@example.test"]','["private@example.test"]',"2026-04-02T00:00:00.000Z",ids[0]).run();
+      expect((await matches("para:to_test desde:2026-04-02 antes:2026-04-03")).totalCount).toBe(1);
+      expect((await matches("para:toXtest")).totalCount).toBe(0);
+      expect((await matches("para:copy")).totalCount).toBe(1);
+      expect((await matches("para:private")).totalCount).toBe(0);
+      expect((await matches("para:copy antes:2026-04-02")).totalCount).toBe(0);
+      const bad=new Request("https://mail.test/api/messages?mailboxId="+firstMailbox+"&q=desde:2026-02-29");
+      expect((await listMessages(bad,env,principal(reader))).status).toBe(400);
       await run("trash",[ids[0]]);
       expect((await list("starred")).messages).toHaveLength(0);
       await expect(run("unarchive")).rejects.toMatchObject({status:409});
@@ -520,7 +529,7 @@ describe("Mail Connect archive import",()=>{
       expect(stored?.source_key).toMatch(/^raw\/import\//);
       const detail=await getMessage(result.id,env,principal(user));
       expect(await detail.json()).toMatchObject({imported:true,importedDate:"2020-12-01T10:00:00.000Z",sender:"sender@example.test",to:["old@example.test"],text:"Synthetic historical message\n"});
-      const archive=await listMessages(new Request("https://mail.test/api/messages?folder=archive&mailboxId="+firstMailbox),env,principal(user));
+      const archive=await listMessages(new Request("https://mail.test/api/messages?folder=archive&q=es:importado+es:leído&mailboxId="+firstMailbox),env,principal(user));
       const listing=await archive.json() as {messages:{id:string;imported:boolean}[]};
       expect(listing.messages.find(m=>m.id===result.id)).toMatchObject({imported:true});
       const duplicate=await importEml(req(),env,principal(user));

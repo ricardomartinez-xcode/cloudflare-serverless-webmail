@@ -263,6 +263,7 @@
       isArchived: Boolean(message.isArchived ?? message.is_archived),
       isStarred: Boolean(message.isStarred ?? message.is_starred),
       isSpam: Boolean(message.isSpam ?? message.is_spam),
+      related: Array.isArray(message.related) ? message.related.slice(0,8) : [],
       imported: message.imported === true,
       bodyTruncated: message.bodyTruncated === true || message.bodyUnavailable === true,
       importedDate: typeof message.importedDate === "string" ? message.importedDate : "",
@@ -440,7 +441,7 @@
     state.section = "mail";
     if (state.listController) state.listController.abort();
     if (state.readerController) state.readerController.abort();
-    for (const dialog of [connectDialog, privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
+    for (const dialog of [byId("filter-dialog"),connectDialog, privacyDialog, elements.dialog, elements.passwordDialog, elements.adminDialog, elements.sensitiveDialog, byId("delete-dialog")]) {
       if (dialog && dialog.open) dialog.close();
     }
     showAuthView();
@@ -1067,6 +1068,19 @@
       head.append(flags);
     }
 
+    if (message.related.length) {
+      const thread = createElement("details","related-mail");
+      thread.append(createElement("summary",null,"Mensajes anteriores relacionados ("+message.related.length+")"),
+        createElement("p","field-help","Relación sugerida por cabeceras del remitente. Verifica la identidad en cada mensaje."));
+      for (const parent of message.related) {
+        const item = createElement("button","text-button",formatFullDate(parent.at)+" · "+(parent.subject || "(Sin asunto)"));
+        item.type = "button";
+        item.onclick = () => selectMessage(parent.id);
+        thread.append(item);
+      }
+      head.append(thread);
+    }
+
     if (message.text && !message.bodyTruncated && activeMailbox()?.role === "owner") {
       const download = createToolbarButton("Exportar texto (.eml)", () => {
         if (state.selectedMessage !== message || activeMailbox()?.role !== "owner") return;
@@ -1601,7 +1615,7 @@
   }
 
   function handleGlobalKeys(event) {
-    if (byId("drafts-dialog").open || byId("protect-dialog").open || connectDialog.open || privacyDialog.open || byId("assistant").open) return;
+    if (byId("filter-dialog").open || byId("drafts-dialog").open || byId("protect-dialog").open || connectDialog.open || privacyDialog.open || byId("assistant").open) return;
     trapNavigationFocus(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape" && elements.shell.dataset.mobileView === "nav") {
@@ -1857,6 +1871,7 @@
       const info = createElement("div");
       append(info, createElement("strong", null, session.current ? "Esta sesión · " + session.device : session.device),
         sessionTime(session.createdAt, "Inicio · "), sessionTime(session.lastSeenAt, "Última actividad · "));
+      if (session.idleExpiresAt) info.append(sessionTime(session.idleExpiresAt,"Si sigue inactiva, vence · "));
       item.append(info);
       if (!session.current) {
         const button = createElement("button", "text-button", "Cerrar sesión");
@@ -2430,11 +2445,21 @@
       const summaryNode = document.getElementById("hosting-admin-summary");
       if (summaryNode) {
         try {
-          const {summary} = await apiFetch("/api/admin/summary");
+          const {summary,services} = await apiFetch("/api/admin/summary");
           if (sequence !== adminLoadSequence) return;
           summaryNode.replaceChildren();
           for (const [label,value] of [["Usuarios activos",summary.activeUsers],["Buzones activos",summary.activeMailboxes],["Deshabilitados",summary.disabledUsers+summary.disabledMailboxes],["Mensajes históricos",summary.archivedMessages]]) summaryNode.append(detailStat(label, value));
-        } catch (_) { if (sequence === adminLoadSequence) summaryNode.textContent = "Resumen no disponible"; }
+          const report = byId("service-usage");
+          report.replaceChildren();
+          if (services) {
+            const ai = services.aiEnabled ? "habilitado" : services.aiBinding ? "vinculado, en pausa" : "sin vincular";
+            const smtp = services.smtpSelected ? "seleccionado" : "desactivado";
+            report.append(
+              createElement("p","field-help",`Workers AI · ${ai}. Hoy se registran ${summary.aiToday} de ${services.aiDayLimit} intentos UTC en Mail, con un máximo de ${services.aiUserLimit} por cuenta. La cuota de Cloudflare es compartida.`),
+              createElement("p","field-help",`SMTP2GO · ${smtp}, ${services.smtpCredential ? "con" : "sin"} credencial. Destinatarios reservados por Mail en 24 h · ${summary.smtpRecipients24h}.`),
+              createElement("p","field-help",`Cloudflare Email · ${services.cloudflareBinding ? "vinculado" : "sin vincular"}. Las cuentas de registro abierto solo envían dentro de RelNets. Estos indicadores no confirman entrega.`));
+          }
+        } catch (_) { if (sequence === adminLoadSequence) { byId("service-usage").replaceChildren(); summaryNode.textContent = "Resumen no disponible"; } }
       }
     } catch (error) {
       if (sequence !== adminLoadSequence) return;
@@ -2941,6 +2966,26 @@
     state.returnFocus = null;
     if (returnFocus && returnFocus.isConnected) returnFocus.focus();
   });
+  const filterDialog = byId("filter-dialog");
+  byId("filter-open").onclick = () => {
+    byId("filter-form").reset();
+    byId("filter-error").textContent = "";
+    filterDialog.showModal();
+  };
+  filterDialog.onclose = () => byId("filter-form").reset();
+  byId("filter-close").onclick = () => filterDialog.close();
+  byId("filter-form").onsubmit = event => {
+    event.preventDefault();
+    const from = byId("filter-from").value, until = byId("filter-until").value;
+    const recipient = byId("filter-to").value.trim();
+    const term = [recipient && "para:"+recipient, from && "desde:"+from, until && "antes:"+until,
+      byId("filter-state").value, byId("filter-files").checked && "con:adjuntos"].filter(Boolean).join(" ");
+    if (from && until && from>=until) return byId("filter-error").textContent = "La segunda fecha debe ser posterior al inicio.";
+    if (term.length>100) return byId("filter-error").textContent = "Acorta el destinatario o usa menos filtros.";
+    elements.search.value = term;
+    elements.search.dispatchEvent(new Event("input"));
+    filterDialog.close();
+  };
   elements.search.addEventListener("input", () => {
     window.clearTimeout(state.searchTimer);
     state.searchTimer = window.setTimeout(() => {

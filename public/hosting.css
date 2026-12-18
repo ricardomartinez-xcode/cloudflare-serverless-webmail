@@ -62,3 +62,6 @@ html,body{max-width:100%;min-width:0} body{font-size:15px} button,a,input,select
   #composer-dialog .draft-control { grid-column:1 / -1; grid-row:1; }
   #composer-dialog .send-button { justify-self:end; }
 }
+.related-mail { margin:.75rem 0; width:100%; min-width:0; }
+.related-mail summary { cursor:pointer; font-weight:600; }
+.related-mail button { display:block; white-space:normal; text-align:left; overflow-wrap:anywhere; max-width:100%; height:auto; }

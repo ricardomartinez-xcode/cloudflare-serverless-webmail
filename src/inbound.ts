@@ -190,7 +190,12 @@ export async function storeInboundMessage(
   const limitedHtml = parsed.html
     ? truncateUtf8(parsed.html, maxBodyBytes)
     : { text: "", truncated: false };
+  const references = (parsed.references || "").slice(-4096);
+  const reply = (parsed.inReplyTo || "").slice(0,512);
+  const parents = [...new Set((reply+" "+references).match(/<[^\s<>@]{1,180}@[^\s<>@]{1,73}>/g) || [])];
+  // Prefer the direct parent and the most recent ancestors. Do not index subjects as identities.
   const storedBody: StoredBody = {
+    ...(parents.length ? {parents:parents.length>8 ? [parents[0],...parents.slice(-7)] : parents} : {}),
     text: limitedBody.text,
     ...(limitedHtml.text ? { html: limitedHtml.text } : {}),
     hasHtml: Boolean(parsed.html),

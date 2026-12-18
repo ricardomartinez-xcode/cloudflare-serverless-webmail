@@ -234,12 +234,12 @@
             <button class="icon-button refresh-button" id="refresh-button" type="button" aria-label="Actualizar mensajes" title="Actualizar"><img src="/icons/refresh-cw.svg" alt=""></button>
           </div>
 
-          <label class="search-box" for="message-search">
+          <div class="search-box">
             <img class="search-icon" src="/icons/search.svg" alt="">
-            <span class="sr-only">Buscar mensajes</span>
-            <input id="message-search" maxlength="100" title="Combina de:, asunto:, con:adjuntos, es:no-leído y es:destacado" type="search" inputmode="search" autocomplete="off" placeholder="Buscar remitente, asunto o contenido">
-            <kbd aria-hidden="true">/</kbd>
-          </label>
+            <label class="sr-only" for="message-search">Buscar mensajes</label>
+            <input id="message-search" maxlength="100" title="Combina de:, para:, asunto:, con:adjuntos, es:leído, es:no-leído, es:importado, es:destacado, desde:AAAA-MM-DD y antes:AAAA-MM-DD (UTC)" type="search" inputmode="search" autocomplete="off" placeholder="Buscar remitente, asunto o contenido">
+            <button id="filter-open" type="button" class="text-button" aria-haspopup="dialog">Filtros</button>
+          </div>
         </header>
 
         <div class="message-bulk" id="message-bulk" aria-label="Acciones de mensajes">
@@ -286,7 +286,7 @@
             <div class="admin-topbar"><button class="icon-button admin-menu" id="admin-menu-button" type="button" aria-label="Abrir navegación" aria-controls="sidebar" aria-expanded="false"><img src="/icons/menu.svg" alt=""></button><button class="text-button" id="admin-back-button" type="button"><img class="button-icon" src="/icons/arrow-left.svg" alt=""> Correo</button></div>
             <p class="eyebrow">RelNets Mail</p>
             <h1 id="admin-title" tabindex="-1">Panel de administración</h1>
-            <details class="hosting-overview" open><summary>Resumen del servicio</summary><div class="hosting-admin-summary" id="hosting-admin-summary" aria-label="Resumen de alojamiento"></div><button type="button" id="mail-engine-probe" class="secondary-button">Comprobar Mail Engine</button><p id="mail-engine-probe-status" role="status" aria-live="polite"></p><button type="button" id="smtp2go-probe" class="secondary-button">Comprobar SMTP2GO</button><p id="smtp2go-probe-status" role="status" aria-live="polite"></p><button type="button" id="image-proxy-probe" class="secondary-button">Comprobar proxy de imágenes</button><p id="image-proxy-probe-status" role="status" aria-live="polite"></p></details>
+            <details class="hosting-overview" open><summary>Resumen del servicio</summary><div class="hosting-admin-summary" id="hosting-admin-summary" aria-label="Resumen de alojamiento"></div><div id="service-usage"></div><button type="button" id="mail-engine-probe" class="secondary-button">Comprobar Mail Engine</button><p id="mail-engine-probe-status" role="status" aria-live="polite"></p><button type="button" id="smtp2go-probe" class="secondary-button">Comprobar SMTP2GO</button><p id="smtp2go-probe-status" role="status" aria-live="polite"></p><button type="button" id="image-proxy-probe" class="secondary-button">Comprobar proxy de imágenes</button><p id="image-proxy-probe-status" role="status" aria-live="polite"></p></details>
             <div class="admin-tabs" aria-label="Secciones administrativas">
               <button class="admin-tab is-active" id="admin-users-tab" type="button" data-admin-tab="users" aria-pressed="true">Usuarios</button>
               <button class="admin-tab" id="admin-mailboxes-tab" type="button" data-admin-tab="mailboxes" aria-pressed="false">Buzones</button>
@@ -414,6 +414,23 @@
           <button id="protect-recover" type="button" class="text-button" hidden>Usar código de rescate</button>
           <button id="protect-ok" type="submit" class="primary-button"></button>
         </footer>
+      </form>
+    </dialog>
+
+    <dialog class="composer compact-dialog" id="filter-dialog" aria-labelledby="filter-title">
+      <form class="composer-form" id="filter-form">
+        <header class="composer-header"><h2 id="filter-title">Filtrar esta carpeta</h2>
+          <button type="button" id="filter-close" class="icon-button" aria-label="Cerrar filtros">×</button></header>
+        <div class="composer-fields">
+          <p class="field-help">Estos filtros reemplazan la búsqueda actual. Las fechas usan UTC y para copias importadas se usa el día de importación.</p>
+          <label class="field">Para o CC<input id="filter-to" type="text" maxlength="95" autocomplete="off" pattern="[^&quot;\s]*" placeholder="Dirección o parte de ella"></label>
+          <label class="field">Desde<input type="date" id="filter-from"></label>
+          <label class="field">Antes de<input type="date" id="filter-until"></label>
+          <label class="field">Estado<select id="filter-state"><option value="">Todos</option><option value="es:leído">Leído</option><option value="es:no-leído">No leído</option><option value="es:destacado">Destacado</option><option value="es:importado">Importado</option></select></label>
+          <label class="field">Adjuntos<input type="checkbox" id="filter-files"></label>
+          <p id="filter-error" class="form-error" role="alert"></p>
+        </div>
+        <footer class="composer-footer"><button class="primary-button" type="submit">Aplicar filtros</button></footer>
       </form>
     </dialog>
 

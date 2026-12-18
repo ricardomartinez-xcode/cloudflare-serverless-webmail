@@ -47,6 +47,11 @@ export async function verifyMailConnect(browser, origin, credentials) {
         await page.getByText(expected,{exact:true}).waitFor();
       }
       await page.click("#mail-connect-archive");
+      await page.click("#filter-open");
+      await page.fill("#filter-to","separate@mailbox.test");
+      await page.selectOption("#filter-state","es:importado");
+      await page.click("#filter-form button[type=submit]");
+      await page.waitForFunction(()=>document.querySelector("#folder-summary").textContent.includes("es:importado"));
       await page.locator(".message-card").filter({hasText:subject}).click();
       await page.getByText(/Copia importada · Remitente no verificado/).waitFor();
       assert.equal(await page.getByRole("button",{name:"Responder", exact:true}).count(),0);

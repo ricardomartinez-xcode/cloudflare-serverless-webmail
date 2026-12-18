@@ -69,6 +69,19 @@ beforeEach(async () => {
 });
 
 describe("administrative users and mailboxes", () => {
+  it("restricts aggregate service budgets to admins without exposing secrets or messages", async () => {
+    const req=new Request("https://mail.relnets.com/api/admin/summary");
+    await expect(handleAdminRequest(req,env,{...admin,user:{...admin.user,globalRole:"user"}}))
+      .rejects.toMatchObject({status:403});
+    const settings:Env={...env,SMTP2GO_API_KEY:"synthetic-marker",MAIL_SUMMARY_ENABLED:"true",
+      AI:{async run(){throw new Error("unexpected inference");}}};
+    const result=await handleAdminRequest(req,settings,admin);
+    const data=await result!.json();
+    expect(data).toMatchObject({services:{aiEnabled:true,aiBinding:true,aiDayLimit:25,aiUserLimit:3,
+      smtpSelected:false,smtpCredential:true},summary:{aiToday:expect.any(Number),smtpRecipients24h:expect.any(Number)}});
+    expect(JSON.stringify(data)).not.toContain("synthetic-marker");
+  });
+
   it("creates a pending user, returns a one-time setup link, and audits the action", async () => {
     const response = await request("/api/admin/users", "POST", {
       login: "ventas",

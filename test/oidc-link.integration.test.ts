@@ -18,7 +18,7 @@ function call(route:string, method="GET", cookie="", csrf="", body?:object, sett
 const cookieOf = (r:Response) => r.headers.get("set-cookie")!.split(";")[0];
 
 it(realm+" binds an explicit OIDC link to one recent local session and revokes federated access on unlink",async()=>{
-  const id=crypto.randomUUID(), email="member@relnets.com", password="a synthetic test phrase";
+  const id=crypto.randomUUID(), email="member-"+realm.toLowerCase()+"@relnets.com", password="a synthetic test phrase";
   const record=await hashPassword(password,100000), now=new Date().toISOString();
   const db=env.WEBMAIL_DB;
   await db.prepare(`INSERT INTO users
@@ -29,7 +29,7 @@ it(realm+" binds an explicit OIDC link to one recent local session and revokes f
   const mailbox=crypto.randomUUID();
   if (realm==="RelNets") {
     await db.batch([
-      db.prepare("INSERT INTO mailboxes(id,local_part,address,status,plus_addressing,created_by_user_id,created_at,updated_at) VALUES(?,?,?,'active',1,?,?,?)").bind(mailbox,"member",email,id,now,now),
+      db.prepare("INSERT INTO mailboxes(id,local_part,address,status,plus_addressing,created_by_user_id,created_at,updated_at) VALUES(?,?,?,'active',1,?,?,?)").bind(mailbox,email.split("@")[0],email,id,now,now),
       db.prepare("INSERT INTO mailbox_members(mailbox_id,user_id,role,created_at,updated_at) VALUES(?,?,'owner',?,?)").bind(mailbox,id,now,now),
       db.prepare("INSERT INTO tenant_signups(user_id,mailbox_id,tenant_domain,verified_contact_hash,created_at) VALUES(?,?,'relnets.com',?,?)").bind(id,mailbox,"native:"+id,now)
     ]);

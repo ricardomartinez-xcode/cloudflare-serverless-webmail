@@ -18,7 +18,7 @@ const eligible = ` AND u.global_role='user' AND u.email=? COLLATE NOCASE
  AND NOT EXISTS(SELECT 1 FROM mail_passkeys p WHERE p.user_id=u.id)`;
 
 function sharedIdentity(env: Env) {
-  return env.OIDC_ISSUER === "https://sso.relnets.com/realms/RelNets" ? 1 : 0;
+  return String(env.OIDC_ISSUER) === "https://sso.relnets.com/realms/RelNets" ? 1 : 0;
 }
 
 function params(p: Principal, now: number, env: Env) {

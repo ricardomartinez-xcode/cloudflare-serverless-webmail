@@ -143,6 +143,11 @@ export async function verifyPrivacyPanel(page, origin, width) {
   await assistant.getByText("Autorizar resumen",{exact:true}).click();
   await assistant.getByText(/Sugerencia de IA/).waitFor({timeout:5000});
   assert.deepEqual(summaryRequests[1],["POST","synthetic",{consent:true,task:"summary"}]);
+  await chat("¿Qué fecha indica el mensaje?");
+  assert.equal(summaryRequests.length,2);
+  await assistant.getByText("Autorizar consulta",{exact:true}).click();
+  await assistant.getByText(/Sugerencia de IA/).nth(1).waitFor({timeout:5000});
+  assert.deepEqual(summaryRequests[2],["POST","synthetic",{consent:true,task:"question",question:"¿Qué fecha indica el mensaje?"}]);
   await chat("envía a ana@example.test");
   await chat("Informe mensual");
   await chat("Te comparto las fechas.");

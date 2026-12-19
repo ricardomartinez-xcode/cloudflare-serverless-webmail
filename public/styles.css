@@ -2170,3 +2170,41 @@ button.attachment-link .attachment-meta { font-size: .8rem; line-height: 1.45; }
 .message-flags { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
 .message-flags button { min-height:38px; font-size:.84rem; }
 .message-flags [data-flag="unstar"] { color:var(--accent-hover); background:var(--accent-active); }
+
+/* RelNets reader and assistant refresh */
+.message-head{padding:24px clamp(16px,3vw,32px) 18px}
+.message-head h2{font-size:clamp(21px,2vw,27px);margin-bottom:18px;letter-spacing:-.025em}
+.sender-avatar{border-radius:50%;background:var(--accent-active);color:var(--accent-hover)}
+.reader-toolbar{min-height:54px;padding:6px 16px;flex-wrap:wrap}
+.reader-toolbar .message-flags{margin:0;gap:4px}
+.message-body{padding:18px clamp(16px,3vw,32px) 32px;max-width:100%}
+.message-body pre{font-size:15px;line-height:1.7;max-width:80ch}
+.message-html-frame{border:0;border-radius:0;background:#fff;min-height:clamp(420px,65dvh,850px)}
+.reader-risk,.reader-controls{background:var(--canvas);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:13px}
+.reader-risk summary{cursor:pointer;font-weight:600}
+.reader-risk p{margin:8px 0 0}
+#assistant{width:min(440px,100vw);height:100dvh;max-height:100dvh;inset:0 0 0 auto;border-radius:16px 0 0 16px}
+#assistant-log{flex:1;min-height:0;max-height:none;padding:20px}
+#assistant-log p:not(.assistant-user){background:transparent;padding:8px 0;max-width:100%;font-size:15px;line-height:1.65}
+#assistant-log .assistant-user{padding:12px 16px;font-size:15px}
+.assistant-context{margin:12px 16px 0;padding:12px;background:var(--canvas);border:1px solid var(--border);border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+#assistant-choices{max-height:25dvh;overflow:auto}
+#assistant-choices button{background:var(--surface);border:1px solid var(--border);border-radius:20px}
+#assistant-form .primary-button{min-width:44px;min-height:44px;border-radius:12px;font-size:22px}
+@media(max-width:700px){
+ #assistant{width:100%;height:100dvh;max-height:100dvh;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
+ .reader-toolbar button,.message-flags button{min-height:44px}
+ .message-head{padding:20px 16px 16px}
+ .message-body{padding:16px}
+ .reader-toolbar{position:static}
+ #assistant-choices button{min-height:44px}
+}
+.image-privacy-label{display:block;margin-bottom:4px;color:var(--text)}
+.html-expand{margin:0 0 10px 6px}
+.message-html-frame.expanded-reader{min-height:140dvh}
+#assistant-header{gap:8px}
+#assistant header>div{flex:1;min-width:0}
+#assistant-new{font-size:22px;min-width:44px;min-height:44px}
+#assistant-close{min-width:44px;min-height:44px}
+.assistant-answer::before{content:"RelNets AI";display:block;color:var(--accent-hover);font-size:12px;font-weight:650;margin-bottom:5px}
+@media(max-width:700px){.assistant-context{margin:8px 12px 0}#assistant-log{padding:16px}.html-expand{min-height:44px}}

@@ -1046,7 +1046,7 @@
     if (message.to.length) recipients.push(`Para: ${message.to.join(", ")}`);
     if (message.cc.length) recipients.push(`CC: ${message.cc.join(", ")}`);
     const details = createElement("p", "recipient-details", recipients.join("\n"));
-    append(senderCopy, primary, details);
+    append(senderCopy, primary, createElement("p", "recipient-details", message.sender), details);
     append(senderRow, avatar, senderCopy);
     append(head, title, senderRow);
     if(message.imported)head.append(createElement("p","field-help","Copia importada · Remitente no verificado"+(message.importedDate?" · Fecha original declarada: "+formatFullDate(message.importedDate):"")));
@@ -1065,7 +1065,7 @@
       };
       flag(message.isStarred?"unstar":"star",message.isStarred?"★ Quitar estrella":"☆ Destacar");
       flag(message.isArchived?"unarchive":"archive",message.isArchived?"Desarchivar":"Archivar");
-      head.append(flags);
+      toolbar.insertBefore(flags, spacer);
     }
 
     if (message.related.length) {
@@ -1137,7 +1137,11 @@
           pre.hidden = !frame.hidden;
           htmlToggle.textContent = frame.hidden ? "Ver versión HTML segura" : "Ver versión de texto";
         });
-        body.prepend(htmlToggle);
+        const expand = createElement("button", "secondary-button html-expand", "Ampliar lectura");
+        expand.type="button";
+        expand.setAttribute("aria-pressed","false");
+        expand.onclick=()=>{const active=frame.classList.toggle("expanded-reader");expand.setAttribute("aria-pressed",String(active));expand.textContent=active?"Reducir lectura":"Ampliar lectura";};
+        body.prepend(htmlToggle,expand);
         body.append(frame);
       }
     } else if (message.hasHtml && !message.text) {

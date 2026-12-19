@@ -63,7 +63,7 @@ try {
     assert.equal(await frame.locator("form,input,iframe,script,[onload],[href],img[src]").count(), 0);
     assert.equal(await page.locator("iframe").getAttribute("sandbox"), "");
     assert.match(await page.locator(".reader-risk").textContent(), /Posible phishing.*otro dominio.*diferente/);
-    await page.locator("summary").click();
+    await page.locator(".reader-controls summary").click();
     let prompt;
     page.once("dialog", d => { prompt = d.message(); return d.dismiss(); });
     await page.locator("details button").click();
@@ -158,7 +158,7 @@ try {
       assert.equal(options.initial, profile !== "maximum");
       assert.equal(options.sandbox,"");
       assert.equal(options.urls[1], "https://news.test/?utm_source=mail&sig=a%2Bb");
-      await page.locator("summary").click();
+      await page.locator(".reader-controls summary").click();
       const clean = page.getByRole("button",{name:"Abrir sin parámetros publicitarios"});
       assert.equal(await clean.count(),profile === "compatibility" ? 0 : 1);
       if (profile !== "compatibility") {
@@ -181,7 +181,7 @@ try {
         <img src="https://tracker.test/pixel.gif">`);
       body.append(frame);
     });
-    await page.locator("summary").click();
+    await page.locator(".reader-controls summary").click();
     assert.equal(await page.getByRole("checkbox").count(), 2);
     await page.getByLabel("skipped.test").uncheck();
     await page.getByLabel("allowed.test").uncheck();

@@ -176,7 +176,7 @@ window.mailReader = (() => {
       return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
         "default-src 'none'; img-src data:" + allowed.map(host => " https://" + host).join("") +
         "; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'" +
-        '"><meta name="referrer" content="no-referrer"><body>' + markup;
+        '"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html{color-scheme:light}body{margin:16px;font:15px/1.65 Arial,sans-serif;color:#202938;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}blockquote{margin-inline:12px}</style><body>' + markup;
     }
     async function loadProxy(approved,requestImage){
       let failed=0,remaining=4*1024*1024,attempts=0;
@@ -238,10 +238,13 @@ window.mailReader = (() => {
   function warning(body, message, reader) {
     if (message.direction !== "inbound") return;
     const risk = assess(message, reader);
-    const note = document.createElement("p");
+    const note = document.createElement("details");
     note.className = "reader-risk";
-    note.textContent = [risk.level + " (" + risk.score + "/100)", ...risk.reasons,
-      "La puntuación no confirma la identidad."].join(" · ");
+    const summary = document.createElement("summary");
+    summary.textContent = risk.score >= 25 ? risk.level : "Identidad no confirmada";
+    const detail = document.createElement("p");
+    detail.textContent = ["Indicadores de riesgo: " + risk.score + "/100", ...risk.reasons, "La puntuación no confirma la identidad."].join(" · ");
+    note.append(summary, detail);
     body.prepend(note);
   }
 
@@ -315,6 +318,10 @@ window.mailReader = (() => {
         selector.remove();
         button.replaceWith("Dominios autorizados para esta vista (" + approved.size + ").");
       };
+      const privacy = document.createElement("strong");
+      privacy.className = "image-privacy-label";
+      privacy.textContent = "Imágenes externas protegidas";
+      controls.prepend(privacy);
       controls.append(button);
     }
     let started = false;

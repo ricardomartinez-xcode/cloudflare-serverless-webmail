@@ -22,6 +22,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     row.textContent=text;
     row.dir="auto";
     if (user) row.className="assistant-user";
+    else row.className="assistant-answer";
     log.append(row);
     while (log.childElementCount>24) log.firstElementChild.remove();
     log.scrollTop=log.scrollHeight;
@@ -30,7 +31,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     generation++;
     choices.replaceChildren();
     next=null;
-    input.placeholder="¿Qué quieres hacer?";
+    input.placeholder="Pregunta sobre tus correos…";
   }
   function offer(label,run) {
     const version=generation;
@@ -108,7 +109,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
       .map(({line})=>"• "+line.slice(0,220)+(line.length>220?"…":"")).join("\n");
     return preview || "Sin frases disponibles.";
   }
-  function analyze(task) {
+  function analyze(task, question="") {
     const mail=context.mail;
     if (!mail) return say("Abre el correo y elige Consultar al asistente.");
     if (!mail.text || /-----BEGIN PGP/i.test(mail.text)) return say("Necesito texto sin cifrar. No se enviará contenido a la IA.");
@@ -121,13 +122,13 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
       say("La IA no está disponible para este correo. Puedes seguir usando las acciones locales.");
       return menu();
     }
-    say("¿Autorizas a Workers AI a procesar hasta 2 000 bytes del texto de este correo? Puede contener datos privados. Sin HTML ni adjuntos. Máximo tres consultas diarias.");
-    offer("Autorizar "+({summary:"resumen",reply:"borrador",tasks:"tareas"})[task],async ()=>{
+    say("¿Autorizas a Workers AI a procesar hasta 2 000 bytes del texto de este correo y, si aplica, tu pregunta? Puede contener datos privados. Sin HTML ni adjuntos. Máximo tres consultas diarias.");
+    offer("Autorizar "+({summary:"resumen",reply:"borrador",tasks:"tareas",question:"consulta"})[task],async ()=>{
       const version=generation;
-      say("Consultando a GPT-OSS 20B…");
+      say("Preparando respuesta…");
       try {
         const data=await api("/api/messages/"+encodeURIComponent(mail.id)+"/summary",{
-          method:"POST",body:JSON.stringify({consent:true,task})
+          method:"POST",body:JSON.stringify({consent:true,task,...(task==="question"?{question}: {})})
         });
         if (version!==generation || !current()) return;
         say("Sugerencia de IA · Verifica el original\n"+data.summary);
@@ -195,6 +196,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     if (/^(buscar|busca)$/.test(key)) return find();
     if (/^(organiza|organizar|organiza mi correo)$/.test(key)) return order();
     for (const [action,label] of Object.entries(actions())) if (key===normalize(label)) return proposal(action);
+    if (context.mail && state.session.summaries && key.length>3) return analyze("question",value);
     say("Prueba «busca facturas», «envía a ana@ejemplo.com», «organizar» o, con un correo abierto, «resume» y «sugiere una respuesta».");
     menu();
   }
@@ -209,6 +211,7 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     handler(value);
   };
   el("close").onclick=clear;
+  el("new").onclick=()=>{if(!current())return clear();reset();log.replaceChildren();say("¿En qué puedo ayudarte?");menu();input.focus();};
   dialog.addEventListener("close",()=>{if(!dialog.open) clear();});
   function open(source) {
     if (!state.session || !mailbox()) return;
@@ -216,9 +219,10 @@ window.mailAssistant = ({state,api,canWrite,mailbox,search,compose,organize}) =>
     const mail=source===state.selectedMessage ? source : state.bulkIds.size ? null : state.selectedMessage;
     context={box:mailbox().id,session:state.session,folder:state.folder,query:state.query,mail,
       ids:mail ? [mail.id] : [...state.bulkIds]};
-    el("mode").textContent=state.session.summaries?"IA bajo petición · GPT-OSS 20B":"Modo local · Sin inferencia";
+    el("mode").textContent=state.session.summaries?"IA bajo petición":"Modo local";
     dialog.showModal();
-    say(mail?"Correo abierto · "+mail.subject:"¿Qué hacemos en "+mailbox().address+"? La conversación se borra al cerrar.");
+    el("context").textContent=mail ? "Correo actual · "+mail.subject : "Buzón · "+mailbox().address;
+    say("¿En qué puedo ayudarte? Puedes resumir, buscar u organizar tus correos. La conversación se borra al cerrar.");
     menu();
     input.focus();
   }

@@ -7,20 +7,20 @@
     <meta name="theme-color" content="#eff7ff">
     <meta name="description" content="Webmail privado y administración de buzones de RelNets.">
     <title>RelNets Mail</title>
-    <link rel="stylesheet" href="/styles.css?v=20261214d">
+    <link rel="stylesheet" href="/styles.css?v=20261219ui2">
     <link rel="stylesheet" href="/hosting.css?v=20261218b">
     <link rel="icon" href="/favicon.ico?v=1" sizes="16x16 32x32 48x48">
     <link rel="icon" href="/brand/mail.svg" type="image/svg+xml" sizes="any">
     <link rel="apple-touch-icon" href="/brand/mail-touch.png">
     <link rel="stylesheet" href="/entry.css?v=20261216a">
     <script src="/purify.min.js?v=3.5.1" defer></script>
-    <script src="/reader.js?v=20261213d" defer></script>
+    <script src="/reader.js?v=20261219ui2" defer></script>
     <script src="/attachments.js?v=20261213c" defer></script>
     <script src="/protection.js?v=20261218b" defer></script>
-    <script src="/assistant.js?v=20261218a" defer></script>
+    <script src="/assistant.js?v=20261219ui2" defer></script>
     <script src="/mail-export.js?v=20261218a" defer></script>
     <script src="/drafts.js?v=20261218b" defer></script>
-    <script src="/app.js?v=20261218c" defer></script>
+    <script src="/app.js?v=20261219ui2" defer></script>
     <script src="/hosting.js?v=20261216b" defer></script>
   </head>
   <body>
@@ -386,14 +386,15 @@
     </dialog>
 
     <dialog id="assistant" aria-labelledby="assistant-title">
-      <header><div><h2 id="assistant-title">✦ Asistente de Mail</h2><small id="assistant-mode"></small></div>
-        <button type="button" id="assistant-close" class="icon-button" aria-label="Cerrar asistente">×</button>
+      <header><div><h2 id="assistant-title">✦ RelNets AI</h2><small id="assistant-mode"></small></div>
+        <button type="button" id="assistant-new" class="icon-button" aria-label="Nueva conversación" title="Nueva conversación">＋</button><button type="button" id="assistant-close" class="icon-button" aria-label="Cerrar asistente">×</button>
       </header>
+      <div id="assistant-context" class="assistant-context"></div>
       <div id="assistant-log" role="log" aria-live="polite" aria-label="Conversación"></div>
       <div id="assistant-choices"></div>
       <form id="assistant-form">
-        <input id="assistant-input" autocomplete="off" maxlength="2000" aria-label="Escribe al asistente" placeholder="¿Qué quieres hacer?" required>
-        <button class="primary-button" type="submit">Continuar</button>
+        <input id="assistant-input" autocomplete="off" maxlength="2000" aria-label="Escribe al asistente" placeholder="Pregunta sobre tus correos…" required>
+        <button class="primary-button" type="submit" aria-label="Enviar mensaje">↑</button>
       </form>
     </dialog>
 
